@@ -161,7 +161,7 @@ class ExpoMediaControlsModule : Module() {
                 }
 
                 override fun onSeekTo(pos: Long) {
-                    sendEvent("onSeek", mapOf("position" to pos))
+                    sendEvent("onSeek", mapOf("position" to pos / 1000.0))
                 }
 
                 override fun onStop() {
@@ -281,6 +281,7 @@ class ExpoMediaControlsModule : Module() {
         if (service != null) {
             try {
                 // Update foreground notification - this will refresh the lock screen
+                service.hasMediaNotification = true
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     service.startForeground(notificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
                 } else {
