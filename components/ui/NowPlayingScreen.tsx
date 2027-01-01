@@ -1,665 +1,227 @@
-// components/ui/NowPlayingScreen.tsx
-import { useAudioPlayerBackground } from '@/hooks/useAudioPlayerBackground';
-import { useFavorites, useHistory, useQueue } from '@/hooks/useStorage';
-import { Song } from '@/types/searchSong';
-import { useTheme, spacing, borderRadius, fontSize, fontWeight, iconSize } from '@/constants/theme';
-import { Ionicons } from '@expo/vector-icons';
 import Slider from '@react-native-community/slider';
-import { BlurView } from 'expo-blur';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Dimensions, Image, StyleSheet, Text, TouchableOpacity, View, Alert, useColorScheme } from 'react-native';
+import { BlurTargetView } from 'expo-blur';
+import React, { useEffect, useRef, useState } from 'react';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import QueueModal from './QueueModal';
-import LyricsModal from './LyricsModal';
-import SongOptionsModal from './SongOptionsModal';
-import CircularCountdownButton from './CircularCountdownButton';
-import { decodeHtmlEntities } from '../../utils/htmlDecode';
+import { scheduleOnRN } from 'react-native-worklets';
 
-type AudioPlayerType = ReturnType<typeof useAudioPlayerBackground>;
+import { borderRadius, fontSize, fontWeight, iconSize, spacing, useTheme } from '@/constants/theme';
+import { usePlaybackProgress, usePlayer } from '@/contexts/PlayerContext';
+import { useUI } from '@/contexts/UIContext';
+import { useFavorites } from '@/hooks/useStorage';
+import { Song } from '@/types/searchSong';
+import { formatDuration, getArtistNames, getImageUrl, songTitle } from '@/utils/media';
+import { decodeHtmlEntities } from '@/utils/htmlDecode';
+import { Artwork } from '../glass/Artwork';
+import { ArtworkBackdrop } from '../glass/ArtworkBackdrop';
+import { IconButton } from '../glass/Controls';
+import { BlurTarget, BlurTargetContext, GlassSurface } from '../glass/GlassSurface';
+import PlayButton from './PlayButton';
 
-const { height, width } = Dimensions.get('window');
-
-interface NowPlayingScreenProps {
-  currentTrack: Song;
-  onMinimize: () => void;
-  isVisible: boolean;
-  audioPlayer: AudioPlayerType;
-}
-
-export default function NowPlayingScreen({ currentTrack, onMinimize, isVisible, audioPlayer }: NowPlayingScreenProps) {
+function SeekBar() {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
-  const { isFavorite, toggleFavorite } = useFavorites();
-  const { addToHistory } = useHistory();
-  const [isLiked, setIsLiked] = useState(false);
-  const [isShuffling, setIsShuffling] = useState(false);
-  const [repeatMode, setRepeatMode] = useState(0);
-  const [volume, setVolume] = useState(0.8);
-  const [showVolumeSlider, setShowVolumeSlider] = useState(false);
-  const [showQueueModal, setShowQueueModal] = useState(false);
-  const [showLyricsModal, setShowLyricsModal] = useState(false);
-  const [showOptionsModal, setShowOptionsModal] = useState(false);
-  const [isSliding, setIsSliding] = useState(false);
-  const slideAnim = useRef(new Animated.Value(isVisible ? 1 : 0)).current;
-  const volumeHideTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const {
-    getProgress,
-    playSongAtIndex,
-    duration,
-    seekTo,
-    togglePlayPause,
-    isLoading,
-    formatTime,
-    position,
-    isPlaying,
-    queue,
-    currentIndex,
-    playNext,
-    playPrevious,
-    removeFromQueue,
-    clearQueue,
-    setVolume: setAudioVolume,
-    showAutoPlayNext,
-    cancelAutoPlayNext
-  } = audioPlayer;
-  const progress = getProgress() / 100;
-  const hasNext = currentIndex < queue.length - 1;
-  const hasPrevious = currentIndex > 0;
-
-  useEffect(() => {
-    setIsLiked(isFavorite(currentTrack.id));
-  }, [currentTrack.id, isFavorite]);
-
-  useEffect(() => {
-    if (isVisible) {
-      Animated.timing(slideAnim, {
-        toValue: 1,
-        duration: 300,
-        useNativeDriver: true,
-      }).start();
-    } else {
-      Animated.timing(slideAnim, {
-        toValue: 0,
-        duration: 300,
-        useNativeDriver: true,
-      }).start();
-    }
-  }, [isVisible]);
-
-  // Auto-hide volume slider after 3 seconds of inactivity
-  useEffect(() => {
-    if (showVolumeSlider) {
-      if (volumeHideTimerRef.current) {
-        clearTimeout(volumeHideTimerRef.current);
-      }
-      volumeHideTimerRef.current = setTimeout(() => {
-        setShowVolumeSlider(false);
-      }, 3000);
-    }
-    return () => {
-      if (volumeHideTimerRef.current) {
-        clearTimeout(volumeHideTimerRef.current);
-      }
-    };
-  }, [showVolumeSlider, volume]);
-
-  const handleVolumeChange = useCallback((value: number) => {
-    setVolume(value);
-    setAudioVolume(value);
-  }, [setAudioVolume]);
-
-  const getHighestQualityAudioUrl = useCallback((downloadUrls: any[]) => {
-    if (!downloadUrls || downloadUrls.length === 0) return null;
-    const qualityOrder = ['320kbps', '160kbps', '96kbps', '48kbps', '12kbps'];
-    for (const quality of qualityOrder) {
-      const url = downloadUrls.find((url) => url.quality === quality);
-      if (url) return url.url;
-    }
-    return downloadUrls[0]?.url || null;
-  }, []);
-
-  const handleProgressChange = useCallback(
-    (value: number) => {
-      if (!isSliding) return;
-      const newPosition = value * duration;
-      seekTo(newPosition);
-    },
-    [duration, seekTo, isSliding]
-  );
-
-  const handleSlidingStart = useCallback(() => {
-    setIsSliding(true);
-  }, []);
-
-  const handleSlidingComplete = useCallback(
-    (value: number) => {
-      const newPosition = value * duration;
-      seekTo(newPosition);
-      setIsSliding(false);
-    },
-    [duration, seekTo]
-  );
-
-  const getRepeatIcon = () => {
-    switch (repeatMode) {
-      case 1:
-        return 'repeat';
-      case 2:
-        return 'repeat-outline';
-      default:
-        return 'repeat';
-    }
-  };
-
-  const handleRepeatPress = () => {
-    setRepeatMode((prev) => (prev + 1) % 3);
-  };
-
-  const handlePlayPause = async () => {
-    togglePlayPause();
-  };
-
-  const handleLikePress = async () => {
-    try {
-      const newLikedState = await toggleFavorite(currentTrack);
-      setIsLiked(newLikedState);
-    } catch (error) {
-      console.error('Error toggling favorite:', error);
-    }
-  };
-
-  useEffect(() => {
-    if (isPlaying && currentTrack) {
-      addToHistory(currentTrack);
-    }
-  }, [isPlaying, currentTrack.id]);
-
-  const handleNextTrack = useCallback(async () => {
-    if (hasNext) {
-      await addToHistory(currentTrack);
-      await playNext();
-    }
-  }, [hasNext, playNext, addToHistory, currentTrack]);
-
-  const handlePreviousTrack = useCallback(async () => {
-    if (hasPrevious) {
-      await addToHistory(currentTrack);
-      await playPrevious();
-    }
-  }, [hasPrevious, playPrevious, addToHistory, currentTrack]);
-
-  const handleQueueSongPress = useCallback(async (song: Song, index: number) => {
-    // Play the song at the specified index in the queue
-    await playSongAtIndex(index);
-    setShowQueueModal(false);
-  }, [playSongAtIndex]);
-
-  const handleRemoveFromQueue = useCallback(async (index: number) => {
-    await removeFromQueue(index);
-  }, [removeFromQueue]);
-
-  const handleClearQueue = useCallback(() => {
-    Alert.alert(
-      'Clear Queue',
-      'Are you sure you want to clear the entire queue?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Clear',
-          style: 'destructive',
-          onPress: async () => {
-            await clearQueue();
-            setShowQueueModal(false);
-          },
-        },
-      ]
-    );
-  }, [clearQueue]);
-
-  const styles = StyleSheet.create({
-    container: {
-      position: 'absolute',
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      zIndex: 1000,
-      backgroundColor: theme.background.primary,
-    },
-    content: {
-      flex: 1,
-      paddingHorizontal: spacing.xl,
-    },
-    header: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      paddingTop: insets.top + spacing.md,
-      paddingBottom: spacing.lg,
-    },
-    headerButton: {
-      width: 40,
-      height: 40,
-      borderRadius: borderRadius.full,
-      backgroundColor: theme.card.background,
-      justifyContent: 'center',
-      alignItems: 'center',
-      shadowColor: theme.shadow.color,
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: theme.shadow.opacity,
-      shadowRadius: 8,
-      elevation: 3,
-    },
-    headerTitle: {
-      fontSize: fontSize.base,
-      fontWeight: fontWeight.semibold,
-      color: theme.text.primary,
-    },
-    artworkContainer: {
-      alignItems: 'center',
-      marginTop: spacing.xxl,
-      marginBottom: spacing.xxxl,
-    },
-    artworkWrapper: {
-      position: 'relative',
-      shadowColor: theme.shadow.color,
-      shadowOffset: { width: 0, height: 20 },
-      shadowOpacity: theme.shadow.opacity * 2,
-      shadowRadius: 40,
-      elevation: 20,
-    },
-    artwork: {
-      width: width - spacing.xl * 4,
-      height: width - spacing.xl * 4,
-      borderRadius: borderRadius.xxl,
-      backgroundColor: theme.card.background,
-    },
-    loadingOverlay: {
-      position: 'absolute',
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      backgroundColor: theme.background.overlay,
-      justifyContent: 'center',
-      alignItems: 'center',
-      borderRadius: borderRadius.xxl,
-    },
-    trackInfo: {
-      alignItems: 'center',
-      marginBottom: spacing.xxl,
-      paddingHorizontal: spacing.lg,
-    },
-    trackTitleRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginBottom: spacing.sm,
-    },
-    trackTitle: {
-      fontSize: fontSize.xxl,
-      fontWeight: fontWeight.bold,
-      color: theme.text.primary,
-      textAlign: 'center',
-      flex: 1,
-    },
-    likeButton: {
-      width: 36,
-      height: 36,
-      borderRadius: borderRadius.full,
-      backgroundColor: theme.card.background,
-      justifyContent: 'center',
-      alignItems: 'center',
-      marginLeft: spacing.md,
-    },
-    trackArtist: {
-      fontSize: fontSize.base,
-      fontWeight: fontWeight.medium,
-      color: theme.text.secondary,
-      marginBottom: spacing.xs,
-      textAlign: 'center',
-    },
-    trackAlbum: {
-      fontSize: fontSize.sm,
-      color: theme.text.tertiary,
-      textAlign: 'center',
-    },
-    progressContainer: {
-      marginBottom: spacing.xxl,
-    },
-    progressSlider: {
-      width: '100%',
-      height: 40,
-    },
-    progressTrack: {
-      height: 4,
-      backgroundColor: theme.player.progressBackground,
-      borderRadius: borderRadius.full,
-      marginBottom: spacing.md,
-    },
-    progressFill: {
-      height: '100%',
-      backgroundColor: theme.player.progress,
-      borderRadius: borderRadius.full,
-    },
-    timeContainer: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      paddingHorizontal: spacing.xs,
-    },
-    timeText: {
-      fontSize: fontSize.sm,
-      fontWeight: fontWeight.medium,
-      color: theme.text.secondary,
-    },
-    controlsContainer: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: spacing.xxl,
-      paddingHorizontal: spacing.lg,
-    },
-    controlButton: {
-      width: 48,
-      height: 48,
-      borderRadius: borderRadius.full,
-      backgroundColor: theme.player.controlBackground,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    controlButtonActive: {
-      backgroundColor: theme.accent.primary,
-    },
-    playButton: {
-      width: 72,
-      height: 72,
-      borderRadius: borderRadius.full,
-      backgroundColor: theme.accent.primary,
-      justifyContent: 'center',
-      alignItems: 'center',
-      shadowColor: theme.accent.primary,
-      shadowOffset: { width: 0, height: 8 },
-      shadowOpacity: 0.4,
-      shadowRadius: 16,
-      elevation: 8,
-    },
-    disabledButton: {
-      opacity: 0.4,
-    },
-    bottomControls: {
-      flexDirection: 'row',
-      justifyContent: 'space-around',
-      alignItems: 'center',
-      paddingVertical: spacing.lg,
-      paddingBottom: insets.bottom + spacing.lg,
-      borderTopWidth: 1,
-      borderTopColor: theme.border.primary,
-    },
-    bottomButton: {
-      alignItems: 'center',
-      padding: spacing.md,
-      position: 'relative',
-      minWidth: 80,
-    },
-    bottomButtonText: {
-      fontSize: fontSize.xs,
-      fontWeight: fontWeight.medium,
-      color: theme.text.secondary,
-      marginTop: spacing.xs,
-    },
-    badge: {
-      position: 'absolute',
-      top: spacing.sm,
-      right: spacing.lg,
-      backgroundColor: theme.accent.primary,
-      borderRadius: borderRadius.full,
-      minWidth: 20,
-      height: 20,
-      justifyContent: 'center',
-      alignItems: 'center',
-      paddingHorizontal: spacing.xs,
-    },
-    badgeText: {
-      color: theme.text.inverse,
-      fontSize: fontSize.xs,
-      fontWeight: fontWeight.bold,
-    },
-    volumeContainer: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: spacing.xl,
-      paddingVertical: spacing.md,
-      backgroundColor: theme.card.background,
-      borderRadius: borderRadius.lg,
-      marginHorizontal: spacing.xl,
-      marginBottom: spacing.lg,
-      gap: spacing.md,
-    },
-    volumeSlider: {
-      flex: 1,
-      height: 40,
-    },
-  });
+  const { seekTo } = usePlayer();
+  const { position, duration } = usePlaybackProgress();
+  const [dragging, setDragging] = useState<number | null>(null);
+  const shown = dragging ?? Math.min(position, duration);
 
   return (
-    <Animated.View
-      style={[
-        styles.container,
-        {
-          transform: [
-            {
-              translateY: slideAnim.interpolate({
-                inputRange: [0, 1],
-                outputRange: [height + insets.bottom + 80, 0],
-              }),
-            },
-          ],
-        },
-      ]}
-    >
-      <View style={styles.content}>
-        {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity onPress={onMinimize} style={styles.headerButton} activeOpacity={0.7}>
-            <Ionicons name='chevron-down' size={iconSize.md} color={theme.text.primary} />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Now Playing</Text>
-          <TouchableOpacity
-            style={styles.headerButton}
-            activeOpacity={0.7}
-            onPress={() => setShowOptionsModal(true)}
-          >
-            <Ionicons name='ellipsis-horizontal' size={iconSize.md} color={theme.text.primary} />
-          </TouchableOpacity>
-        </View>
+    <View>
+      <Slider
+        style={styles.slider}
+        accessibilityLabel="Seek"
+        value={shown}
+        minimumValue={0}
+        maximumValue={Math.max(duration, 1)}
+        onSlidingStart={setDragging}
+        onValueChange={(value) => setDragging((current) => (current === null ? null : value))}
+        onSlidingComplete={async (value) => {
+          await seekTo(value);
+          setDragging(null);
+        }}
+        minimumTrackTintColor={theme.accent.primary}
+        maximumTrackTintColor={theme.glass.track}
+        thumbTintColor={theme.accent.primary}
+      />
+      <View style={styles.times}>
+        <Text style={[styles.time, { color: theme.text.secondary }]}>{formatDuration(shown)}</Text>
+        <Text style={[styles.time, { color: theme.text.secondary }]}>{formatDuration(duration)}</Text>
+      </View>
+    </View>
+  );
+}
 
-        {/* Album Art */}
-        <View style={styles.artworkContainer}>
-          <View style={styles.artworkWrapper}>
-            <Image
-              source={{ uri: currentTrack.image[currentTrack.image.length - 1].url }}
-              style={styles.artwork}
-              defaultSource={require('../../assets/images/react-logo.png')}
-            />
-            {isLoading && (
-              <View style={styles.loadingOverlay}>
-                <ActivityIndicator size='large' color={theme.accent.primary} />
-              </View>
-            )}
-          </View>
-        </View>
+function PlayerContent({ song }: { song: Song }) {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const { setPlayerOpen, openSheet, openDetail } = useUI();
+  const { isFavorite, toggleFavorite } = useFavorites();
+  const player = usePlayer();
+  const [showVolume, setShowVolume] = useState(false);
 
-        {/* Track Info */}
-        <View style={styles.trackInfo}>
-          <View style={styles.trackTitleRow}>
-            <Text style={styles.trackTitle} numberOfLines={2}>
-              {decodeHtmlEntities(currentTrack.name)}
-            </Text>
-            <TouchableOpacity style={styles.likeButton} onPress={handleLikePress} activeOpacity={0.7}>
-              <Ionicons
-                name={isLiked ? 'heart' : 'heart-outline'}
-                size={iconSize.sm}
-                color={isLiked ? theme.accent.error : theme.text.primary}
-              />
-            </TouchableOpacity>
-          </View>
-          <Text style={styles.trackArtist} numberOfLines={1}>
-            {decodeHtmlEntities(currentTrack.artists?.primary?.map((a) => a.name).join(', '))}
-          </Text>
-          <Text style={styles.trackAlbum} numberOfLines={1}>
-            {decodeHtmlEntities(currentTrack.album.name)}
+  const liked = isFavorite(song.id);
+  const artSize = Math.min(width - spacing.xxl * 2, height * 0.4, 440);
+  const artist = song.artists?.primary?.[0];
+  const repeatLabel = { off: 'Repeat off', all: 'Repeat all', one: 'Repeat one' }[player.repeatMode];
+
+  return (
+    <View style={[styles.content, { paddingTop: insets.top + spacing.sm, paddingBottom: Math.max(insets.bottom, spacing.lg) + spacing.sm }]}>
+      <View style={styles.header}>
+        <IconButton icon="chevron-down" label="Close player" onPress={() => setPlayerOpen(false)} variant="glass" />
+        <View style={styles.headerText}>
+          <Text style={[styles.eyebrow, { color: theme.text.secondary }]}>Playing from</Text>
+          <Text style={[styles.album, { color: theme.text.primary }]} numberOfLines={1}>
+            {decodeHtmlEntities(song.album?.name || 'Melodify')}
           </Text>
         </View>
+        <IconButton icon="ellipsis-horizontal" label="More options" onPress={() => openSheet({ type: 'options', song })} variant="glass" />
+      </View>
 
-        {/* Progress Bar */}
-        <View style={styles.progressContainer}>
-          <Slider
-            style={styles.progressSlider}
-            value={isSliding ? undefined : progress}
-            onValueChange={handleProgressChange}
-            onSlidingStart={handleSlidingStart}
-            onSlidingComplete={handleSlidingComplete}
-            minimumValue={0}
-            maximumValue={1}
-            minimumTrackTintColor={theme.player.progress}
-            maximumTrackTintColor={theme.player.progressBackground}
-            thumbTintColor={theme.player.progress}
-            disabled={isLoading}
-          />
-          <View style={styles.timeContainer}>
-            <Text style={styles.timeText}>{formatTime(position)}</Text>
-            <Text style={styles.timeText}>{formatTime(duration)}</Text>
-          </View>
-        </View>
-
-        {/* Control Buttons */}
-        <View style={styles.controlsContainer}>
-          <TouchableOpacity
-            style={[styles.controlButton, isShuffling && styles.controlButtonActive]}
-            onPress={() => setIsShuffling(!isShuffling)}
-            activeOpacity={0.7}
-          >
-            <Ionicons
-              name='shuffle'
-              size={iconSize.sm}
-              color={isShuffling ? theme.text.inverse : theme.text.primary}
-            />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.controlButton, !hasPrevious && styles.disabledButton]}
-            onPress={handlePreviousTrack}
-            disabled={!hasPrevious}
-            activeOpacity={0.7}
-          >
-            <Ionicons name='play-skip-back' size={iconSize.lg} color={theme.text.primary} />
-          </TouchableOpacity>
-
-          <CircularCountdownButton
-            size={80}
-            isPlaying={isPlaying}
-            isLoading={isLoading}
-            showCountdown={showAutoPlayNext}
-            countdownSeconds={3}
-            onPress={handlePlayPause}
-            onCountdownComplete={playNext}
-            onCountdownCancel={cancelAutoPlayNext}
-          />
-
-          <TouchableOpacity
-            style={[styles.controlButton, !hasNext && styles.disabledButton]}
-            onPress={handleNextTrack}
-            disabled={!hasNext}
-            activeOpacity={0.7}
-          >
-            <Ionicons name='play-skip-forward' size={iconSize.lg} color={theme.text.primary} />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.controlButton, repeatMode > 0 && styles.controlButtonActive]}
-            onPress={handleRepeatPress}
-            activeOpacity={0.7}
-          >
-            <Ionicons
-              name={getRepeatIcon()}
-              size={iconSize.sm}
-              color={repeatMode > 0 ? theme.text.inverse : theme.text.primary}
-            />
-          </TouchableOpacity>
-        </View>
-
-        {/* Volume Slider */}
-        {showVolumeSlider && (
-          <View style={styles.volumeContainer}>
-            <Ionicons name='volume-low' size={iconSize.sm} color={theme.text.secondary} />
-            <Slider
-              style={styles.volumeSlider}
-              value={volume}
-              onValueChange={handleVolumeChange}
-              minimumValue={0}
-              maximumValue={1}
-              minimumTrackTintColor={theme.player.progress}
-              maximumTrackTintColor={theme.player.progressBackground}
-              thumbTintColor={theme.player.progress}
-            />
-            <Ionicons name='volume-high' size={iconSize.sm} color={theme.text.secondary} />
-          </View>
-        )}
-
-        {/* Bottom Controls */}
-        <View style={styles.bottomControls}>
-          <TouchableOpacity style={styles.bottomButton} onPress={() => setShowQueueModal(true)} activeOpacity={0.7}>
-            <Ionicons name='list' size={iconSize.md} color={theme.text.primary} />
-            <Text style={styles.bottomButtonText}>Queue</Text>
-            {queue.length > 0 && (
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>{queue.length}</Text>
-              </View>
-            )}
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.bottomButton} onPress={() => setShowLyricsModal(true)} activeOpacity={0.7}>
-            <Ionicons name='musical-notes' size={iconSize.md} color={theme.text.primary} />
-            <Text style={styles.bottomButtonText}>Lyrics</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.bottomButton} onPress={() => setShowVolumeSlider(!showVolumeSlider)} activeOpacity={0.7}>
-            <Ionicons name='volume-medium' size={iconSize.md} color={theme.text.primary} />
-            <Text style={styles.bottomButtonText}>Volume</Text>
-          </TouchableOpacity>
+      <View style={styles.artArea}>
+        <View style={[styles.artShadow, { borderRadius: borderRadius.xxl, backgroundColor: theme.background.tertiary, shadowColor: theme.shadow.color }]}>
+          <Artwork uri={getImageUrl(song.image)} size={artSize} radius={borderRadius.xxl} />
         </View>
       </View>
 
-      {/* Queue Modal */}
-      <QueueModal
-        visible={showQueueModal}
-        onClose={() => setShowQueueModal(false)}
-        queue={queue}
-        currentIndex={currentIndex}
-        onSongPress={handleQueueSongPress}
-        onRemoveSong={handleRemoveFromQueue}
-        onClearQueue={handleClearQueue}
-      />
+      <GlassSurface radius={borderRadius.xxl} style={styles.panel}>
+        <View style={styles.titleRow}>
+          <View style={styles.titleText}>
+            <Text style={[styles.title, { color: theme.text.primary }]} numberOfLines={1}>
+              {songTitle(song)}
+            </Text>
+            <Text
+              style={[styles.artist, { color: theme.text.secondary }]}
+              numberOfLines={1}
+              accessibilityRole={artist ? 'link' : undefined}
+              onPress={artist ? () => openDetail({ type: 'artist', id: artist.id }) : undefined}
+            >
+              {getArtistNames(song)}
+            </Text>
+          </View>
+          <IconButton
+            icon={liked ? 'heart' : 'heart-outline'}
+            label={liked ? 'Remove from favorites' : 'Add to favorites'}
+            onPress={() => toggleFavorite(song)}
+            iconSize={26}
+            active={liked}
+          />
+        </View>
 
-      {/* Lyrics Modal */}
-      <LyricsModal
-        visible={showLyricsModal}
-        onClose={() => setShowLyricsModal(false)}
-        songId={currentTrack.id}
-        songName={decodeHtmlEntities(currentTrack.name)}
-        artistName={decodeHtmlEntities(currentTrack.artists?.primary?.map((a) => a.name).join(', ') || '')}
-        isPlaying={isPlaying}
-        currentTime={position}
-      />
+        <SeekBar />
 
-      {/* Song Options Modal */}
-      <SongOptionsModal
-        visible={showOptionsModal}
-        onClose={() => setShowOptionsModal(false)}
-        song={currentTrack}
-        onAddToFavorites={handleLikePress}
-        isFavorite={isLiked}
-      />
-    </Animated.View>
+        <View style={styles.controls}>
+          <IconButton icon="shuffle" label="Shuffle" active={player.isShuffled} onPress={player.toggleShuffle} variant={player.isShuffled ? 'glass' : 'plain'} />
+          <IconButton icon="play-skip-back" label="Previous song" onPress={player.playPrevious} iconSize={iconSize.lg} size={52} />
+          <PlayButton size={72} runsCountdown />
+          <IconButton icon="play-skip-forward" label="Next song" onPress={player.playNext} disabled={!player.hasNext} iconSize={iconSize.lg} size={52} />
+          <View>
+            <IconButton icon="repeat" label={repeatLabel} active={player.repeatMode !== 'off'} onPress={player.cycleRepeat} variant={player.repeatMode === 'off' ? 'plain' : 'glass'} />
+            {player.repeatMode === 'one' && (
+              <View style={[styles.repeatOne, { backgroundColor: theme.accent.fill }]} pointerEvents="none">
+                <Text style={[styles.repeatOneText, { color: theme.accent.onFill }]}>1</Text>
+              </View>
+            )}
+          </View>
+        </View>
+
+        {showVolume && (
+          <View style={styles.volume}>
+            <IconButton icon="volume-low" label="Mute" onPress={() => player.setVolume(0)} iconSize={20} color={theme.text.secondary} />
+            <Slider
+              style={styles.volumeSlider}
+              accessibilityLabel="Volume"
+              value={player.volume}
+              minimumValue={0}
+              maximumValue={1}
+              onValueChange={player.setVolume}
+              minimumTrackTintColor={theme.accent.primary}
+              maximumTrackTintColor={theme.glass.track}
+              thumbTintColor={theme.accent.primary}
+            />
+          </View>
+        )}
+      </GlassSurface>
+
+      <View style={styles.footer}>
+        <IconButton icon="list" label="Queue" onPress={() => openSheet({ type: 'queue' })} variant="glass" size={48} />
+        <IconButton icon="mic-outline" label="Lyrics" onPress={() => openSheet({ type: 'lyrics', song })} variant="glass" size={48} />
+        <IconButton icon="volume-medium" label="Volume" active={showVolume} onPress={() => setShowVolume(!showVolume)} variant="glass" size={48} />
+        <IconButton icon="add" label="Add to playlist" onPress={() => openSheet({ type: 'addToPlaylist', song })} variant="glass" size={48} />
+      </View>
+    </View>
   );
 }
+
+/** Full-screen player. Swipe down to close. */
+export default function NowPlayingScreen() {
+  const { height } = useWindowDimensions();
+  const { currentTrack } = usePlayer();
+  const { isPlayerOpen, setPlayerOpen } = useUI();
+  const blurTarget = useRef<BlurTarget>(null);
+  const isOpen = isPlayerOpen && !!currentTrack;
+  const y = useSharedValue(height);
+
+  useEffect(() => {
+    y.set(isOpen ? withSpring(0, { damping: 26, stiffness: 220, overshootClamping: true }) : withTiming(height, { duration: 240 }));
+  }, [height, isOpen, y]);
+
+  const pan = usePanGesture({
+    activeOffsetY: 16,
+    failOffsetX: [-24, 24],
+    onUpdate: (event) => {
+      y.set(Math.max(0, event.translationY));
+    },
+    onDeactivate: (event) => {
+      if (event.translationY > 140 || event.velocityY > 900) scheduleOnRN(setPlayerOpen, false);
+      else y.set(withSpring(0, { damping: 26, stiffness: 220 }));
+    },
+  });
+
+  const slide = useAnimatedStyle(() => ({
+    transform: [{ translateY: y.get() }],
+    display: y.get() >= height ? 'none' : 'flex',
+  }));
+
+  if (!currentTrack) return null;
+
+  return (
+    <GestureDetector gesture={pan}>
+      <Animated.View style={[StyleSheet.absoluteFill, styles.screen, slide]} accessibilityViewIsModal={isOpen} pointerEvents={isOpen ? 'auto' : 'none'}>
+        <BlurTargetView ref={blurTarget} style={StyleSheet.absoluteFill}>
+          <ArtworkBackdrop uri={getImageUrl(currentTrack.image)} />
+        </BlurTargetView>
+        <BlurTargetContext.Provider value={blurTarget}>
+          <PlayerContent song={currentTrack} />
+        </BlurTargetContext.Provider>
+      </Animated.View>
+    </GestureDetector>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { zIndex: 10 },
+  content: { flex: 1, paddingHorizontal: spacing.xl },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  headerText: { flex: 1, alignItems: 'center' },
+  eyebrow: { fontSize: fontSize.xs, fontWeight: fontWeight.medium },
+  album: { fontSize: 14, fontWeight: fontWeight.bold },
+  artArea: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 120 },
+  artShadow: { shadowOffset: { width: 0, height: 18 }, shadowOpacity: 0.45, shadowRadius: 32, elevation: 18 },
+  panel: { padding: spacing.xl, paddingTop: spacing.lg, gap: spacing.sm },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  titleText: { flex: 1, gap: 3 },
+  title: { fontSize: 23, fontWeight: fontWeight.heavy, letterSpacing: -0.5 },
+  artist: { fontSize: fontSize.base, fontWeight: fontWeight.medium },
+  slider: { height: 36, marginHorizontal: -4 },
+  times: { flexDirection: 'row', justifyContent: 'space-between' },
+  time: { fontSize: fontSize.xs, fontVariant: ['tabular-nums'] },
+  controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.xs },
+  repeatOne: { position: 'absolute', top: 3, right: 3, width: 15, height: 15, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  repeatOneText: { fontSize: 10, fontWeight: fontWeight.heavy },
+  volume: { flexDirection: 'row', alignItems: 'center' },
+  volumeSlider: { flex: 1, height: 36 },
+  footer: { flexDirection: 'row', justifyContent: 'space-evenly', paddingTop: spacing.lg },
+});

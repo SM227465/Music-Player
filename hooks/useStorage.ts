@@ -14,8 +14,10 @@ import {
   HistoryItem,
   AppSettings,
   ApiConfig,
+  STORAGE_KEYS,
 } from '@/services/storage.service';
-import { downloadService, DownloadedSong } from '@/services/download.service';
+import { subscribeToStorage } from '@/utils/observableStorage';
+import { downloadService, DownloadedSong, DOWNLOADS_KEY } from '@/services/download.service';
 
 // Hook for Favorites
 export function useFavorites() {
@@ -24,7 +26,6 @@ export function useFavorites() {
 
   const loadFavorites = useCallback(async () => {
     try {
-      setLoading(true);
       const data = await favoritesService.getFavorites();
       setFavorites(data);
     } catch (error) {
@@ -36,6 +37,7 @@ export function useFavorites() {
 
   useEffect(() => {
     loadFavorites();
+    return subscribeToStorage(STORAGE_KEYS.FAVORITES, loadFavorites);
   }, [loadFavorites]);
 
   const addFavorite = useCallback(
@@ -101,7 +103,6 @@ export function usePlaylists() {
 
   const loadPlaylists = useCallback(async () => {
     try {
-      setLoading(true);
       const data = await playlistService.getPlaylists();
       setPlaylists(data);
     } catch (error) {
@@ -113,6 +114,7 @@ export function usePlaylists() {
 
   useEffect(() => {
     loadPlaylists();
+    return subscribeToStorage(STORAGE_KEYS.PLAYLISTS, loadPlaylists);
   }, [loadPlaylists]);
 
   const createPlaylist = useCallback(
@@ -200,7 +202,6 @@ export function useHistory(limit: number = 50) {
 
   const loadHistory = useCallback(async () => {
     try {
-      setLoading(true);
       const data = await historyService.getHistory(limit);
       setHistory(data);
     } catch (error) {
@@ -212,6 +213,7 @@ export function useHistory(limit: number = 50) {
 
   useEffect(() => {
     loadHistory();
+    return subscribeToStorage(STORAGE_KEYS.HISTORY, loadHistory);
   }, [loadHistory]);
 
   const addToHistory = useCallback(
@@ -264,7 +266,6 @@ export function useSettings() {
 
   const loadSettings = useCallback(async () => {
     try {
-      setLoading(true);
       const data = await settingsService.getSettings();
       // Create a new object to ensure React detects the change
       setSettings({ ...data });
@@ -277,6 +278,7 @@ export function useSettings() {
 
   useEffect(() => {
     loadSettings();
+    return subscribeToStorage(STORAGE_KEYS.SETTINGS, loadSettings);
   }, [loadSettings]);
 
   const updateSettings = useCallback(
@@ -319,7 +321,6 @@ export function useQueue() {
 
   const loadQueue = useCallback(async () => {
     try {
-      setLoading(true);
       const data = await queueService.getQueue();
       setQueue(data);
     } catch (error) {
@@ -331,6 +332,7 @@ export function useQueue() {
 
   useEffect(() => {
     loadQueue();
+    return subscribeToStorage(STORAGE_KEYS.QUEUE, loadQueue);
   }, [loadQueue]);
 
   const setQueueSongs = useCallback(
@@ -433,7 +435,6 @@ export function useDownloads() {
 
   const loadDownloads = useCallback(async () => {
     try {
-      setLoading(true);
       await downloadService.initializeDownloads();
       const data = await downloadService.getDownloadedSongs();
       setDownloads(data);
@@ -446,6 +447,7 @@ export function useDownloads() {
 
   useEffect(() => {
     loadDownloads();
+    return subscribeToStorage(DOWNLOADS_KEY, loadDownloads);
   }, [loadDownloads]);
 
   const downloadSong = useCallback(
@@ -545,7 +547,6 @@ export function useFollowedArtists() {
 
   const loadFollowedArtists = useCallback(async () => {
     try {
-      setLoading(true);
       const data = await followedArtistsService.getFollowedArtists();
       setFollowedArtists(data);
     } catch (error) {
@@ -557,6 +558,7 @@ export function useFollowedArtists() {
 
   useEffect(() => {
     loadFollowedArtists();
+    return subscribeToStorage(STORAGE_KEYS.FOLLOWED_ARTISTS, loadFollowedArtists);
   }, [loadFollowedArtists]);
 
   const followArtist = useCallback(
@@ -625,7 +627,6 @@ export function useApiConfig() {
 
   const loadApiConfig = useCallback(async () => {
     try {
-      setLoading(true);
       const config = await apiConfigService.getApiConfig();
       setApiConfig(config);
     } catch (error) {
@@ -637,6 +638,7 @@ export function useApiConfig() {
 
   useEffect(() => {
     loadApiConfig();
+    return subscribeToStorage(STORAGE_KEYS.API_CONFIG, loadApiConfig);
   }, [loadApiConfig]);
 
   const updateApiConfig = useCallback(

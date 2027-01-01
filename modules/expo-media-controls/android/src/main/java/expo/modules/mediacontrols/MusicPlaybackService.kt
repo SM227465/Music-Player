@@ -21,6 +21,10 @@ class MusicPlaybackService : Service() {
         fun getInstance(): MusicPlaybackService? = instance
     }
 
+    // True once the real media notification has been promoted to the foreground.
+    @Volatile
+    var hasMediaNotification = false
+
     fun stopForegroundNotification() {
         try {
             stopForeground(true)
@@ -43,6 +47,7 @@ class MusicPlaybackService : Service() {
         // a minimal notification if it hasn't been called within 4 seconds
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                if (hasMediaNotification) return@postDelayed
                 // Check if we're still not in foreground (this shouldn't happen normally)
                 try {
                     val notificationIntent = packageManager.getLaunchIntentForPackage(packageName)

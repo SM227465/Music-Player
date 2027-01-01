@@ -1,10 +1,11 @@
 // services/download.service.ts
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { observableStorage as AsyncStorage } from '@/utils/observableStorage';
 import { Paths, Directory, File } from 'expo-file-system';
+import { Platform } from 'react-native';
 import { Song } from '@/types/searchSong';
 
 const DOWNLOADS_DIRECTORY = new Directory(Paths.document, 'downloads');
-const DOWNLOADS_KEY = '@downloads';
+export const DOWNLOADS_KEY = '@downloads';
 const MAX_STORAGE_MB = 500; // 500MB storage limit
 
 export interface DownloadedSong extends Song {
@@ -16,6 +17,7 @@ export interface DownloadedSong extends Song {
 export const downloadService = {
   // Initialize downloads directory
   async initializeDownloads(): Promise<void> {
+    if (Platform.OS === 'web') return; // no file system in the browser
     if (!DOWNLOADS_DIRECTORY.exists) {
       DOWNLOADS_DIRECTORY.create();
     }

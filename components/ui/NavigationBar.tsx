@@ -1,68 +1,71 @@
-// components/ui/NavigationBar.tsx
 import { Ionicons } from '@expo/vector-icons';
-import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme, spacing, fontSize, iconSize } from '@/constants/theme';
+import React, { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
-interface NavigationBarProps {
-  activeTab: string;
-  onTabPress: (tab: string) => void;
-}
+import { borderRadius, fontWeight, layout, spacing, useTheme } from '@/constants/theme';
+import { Tab, useUI } from '@/contexts/UIContext';
+import { tapFeedback } from '@/utils/haptics';
+import { IconName } from '../glass/Controls';
+import { GlassSurface } from '../glass/GlassSurface';
 
-export default function NavigationBar({ activeTab, onTabPress }: NavigationBarProps) {
+const TABS: { key: Tab; label: string; icon: IconName; activeIcon: IconName }[] = [
+  { key: 'home', label: 'Home', icon: 'home-outline', activeIcon: 'home' },
+  { key: 'search', label: 'Search', icon: 'search-outline', activeIcon: 'search' },
+  { key: 'library', label: 'Library', icon: 'library-outline', activeIcon: 'library' },
+  { key: 'profile', label: 'Profile', icon: 'person-outline', activeIcon: 'person' },
+];
+
+const INSET = 5;
+
+/** Floating glass tab bar. A lens slides under the active tab. */
+export default function NavigationBar() {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
+  const { tab: activeTab, setTab } = useUI();
+  const [width, setWidth] = useState(0);
+  const index = TABS.findIndex((tab) => tab.key === activeTab);
+  const position = useSharedValue(index);
+  const tabWidth = Math.max(0, (width - INSET * 2) / TABS.length);
 
-  const tabs = [
-    { key: 'home', label: 'Home', activeIcon: 'home', inactiveIcon: 'home-outline' },
-    { key: 'search', label: 'Search', activeIcon: 'search', inactiveIcon: 'search-outline' },
-    { key: 'library', label: 'Library', activeIcon: 'library', inactiveIcon: 'library-outline' },
-    { key: 'profile', label: 'Profile', activeIcon: 'person', inactiveIcon: 'person-outline' },
-  ] as const;
+  useEffect(() => {
+    position.set(withSpring(index, { damping: 20, stiffness: 220 }));
+  }, [index, position]);
 
-  const styles = StyleSheet.create({
-    container: {
-      flexDirection: 'row',
-      backgroundColor: theme.background.elevated,
-      paddingHorizontal: spacing.xl,
-      paddingTop: spacing.md,
-      paddingBottom: Math.max(insets.bottom, spacing.md),
-      borderTopWidth: 1,
-      borderTopColor: theme.border.primary,
-      shadowColor: theme.shadow.color,
-      shadowOffset: { width: 0, height: -2 },
-      shadowOpacity: theme.shadow.opacity,
-      shadowRadius: 8,
-      elevation: 8,
-    },
-    tab: {
-      flex: 1,
-      alignItems: 'center',
-      paddingVertical: spacing.sm,
-    },
-    tabLabel: {
-      fontSize: fontSize.xs,
-      color: theme.text.secondary,
-      marginTop: spacing.xs,
-    },
-    activeTabLabel: {
-      color: theme.accent.primary,
-    },
-  });
+  const lens = useAnimatedStyle(() => ({ transform: [{ translateX: position.get() * tabWidth }] }));
 
   return (
-    <View style={styles.container}>
-      {tabs.map((tab) => (
-        <TouchableOpacity key={tab.key} style={styles.tab} onPress={() => onTabPress(tab.key)}>
-          <Ionicons
-            name={activeTab === tab.key ? tab.activeIcon : tab.inactiveIcon}
-            size={iconSize.md}
-            color={activeTab === tab.key ? theme.accent.primary : theme.text.secondary}
-          />
-          <Text style={[styles.tabLabel, activeTab === tab.key && styles.activeTabLabel]}>{tab.label}</Text>
-        </TouchableOpacity>
-      ))}
-    </View>
+    <GlassSurface radius={borderRadius.full} style={styles.bar}>
+      <View style={styles.row} accessibilityRole="tablist" onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+        <Animated.View style={[styles.lens, { width: tabWidth, backgroundColor: theme.glass.fillStrong, borderColor: theme.glass.border }, lens]} />
+        {TABS.map((tab) => {
+          const active = tab.key === activeTab;
+          const color = active ? theme.accent.primary : theme.text.secondary;
+          return (
+            <Pressable
+              key={tab.key}
+              accessibilityRole="tab"
+              accessibilityLabel={tab.label}
+              accessibilityState={{ selected: active }}
+              style={styles.tab}
+              onPress={() => {
+                tapFeedback();
+                setTab(tab.key);
+              }}
+            >
+              <Ionicons name={active ? tab.activeIcon : tab.icon} size={22} color={color} />
+              <Text style={[styles.label, { color }]}>{tab.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </GlassSurface>
   );
 }
+
+const styles = StyleSheet.create({
+  bar: { height: layout.navBar },
+  row: { flex: 1, flexDirection: 'row', padding: INSET },
+  lens: { position: 'absolute', top: INSET, bottom: INSET, left: INSET, borderRadius: borderRadius.full, borderWidth: StyleSheet.hairlineWidth },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2, marginHorizontal: spacing.xs / 2 },
+  label: { fontSize: 11, fontWeight: fontWeight.semibold },
+});

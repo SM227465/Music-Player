@@ -1,40 +1,21 @@
-import { Link, Stack } from 'expo-router';
-import { StyleSheet, View, Text } from 'react-native';
+import { router } from 'expo-router';
+import { StyleSheet, View } from 'react-native';
+
+import { EmptyState, PillButton } from '@/components/glass/Controls';
 import { useTheme } from '@/constants/theme';
 
 export default function NotFoundScreen() {
   const theme = useTheme();
-
   return (
-    <>
-      <Stack.Screen options={{ title: 'Oops!' }} />
-      <View style={[styles.container, { backgroundColor: theme.background }]}>
-        <Text style={[styles.title, { color: theme.text }]}>This screen does not exist.</Text>
-        <Link href="/" style={styles.link}>
-          <Text style={[styles.linkText, { color: theme.primary }]}>Go to home screen!</Text>
-        </Link>
-      </View>
-    </>
+    <View style={[styles.container, { backgroundColor: theme.background.primary }]}>
+      <EmptyState
+        icon="compass-outline"
+        title="This page doesn't exist"
+        message="The link may be old or mistyped."
+        action={<PillButton label="Go home" icon="home" variant="accent" onPress={() => router.replace('/')} />}
+      />
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-  },
-  link: {
-    marginTop: 15,
-    paddingVertical: 15,
-  },
-  linkText: {
-    fontSize: 16,
-    textDecorationLine: 'underline',
-  },
-});
+const styles = StyleSheet.create({ container: { flex: 1, justifyContent: 'center' } });

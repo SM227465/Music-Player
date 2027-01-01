@@ -1,132 +1,39 @@
-// components/ui/NowPlayingIndicator.tsx
-import React, { useEffect, useRef } from 'react';
-import { Animated, StyleSheet, View } from 'react-native';
+import React, { useEffect } from 'react';
+import { StyleSheet, View } from 'react-native';
+import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
+
 import { useTheme } from '@/constants/theme';
 
-interface NowPlayingIndicatorProps {
-  isPlaying: boolean;
-}
+const BARS = [
+  { rest: 0.35, duration: 420 },
+  { rest: 0.6, duration: 340 },
+  { rest: 0.45, duration: 480 },
+];
 
-export default function NowPlayingIndicator({ isPlaying }: NowPlayingIndicatorProps) {
+function Bar({ rest, duration, isPlaying }: { rest: number; duration: number; isPlaying: boolean }) {
   const theme = useTheme();
-  const bar1 = useRef(new Animated.Value(0.3)).current;
-  const bar2 = useRef(new Animated.Value(0.5)).current;
-  const bar3 = useRef(new Animated.Value(0.7)).current;
+  const scale = useSharedValue(rest);
 
   useEffect(() => {
-    if (isPlaying) {
-      // Animate bars
-      const animation = Animated.loop(
-        Animated.parallel([
-          Animated.sequence([
-            Animated.timing(bar1, {
-              toValue: 1,
-              duration: 400,
-              useNativeDriver: true,
-            }),
-            Animated.timing(bar1, {
-              toValue: 0.3,
-              duration: 400,
-              useNativeDriver: true,
-            }),
-          ]),
-          Animated.sequence([
-            Animated.timing(bar2, {
-              toValue: 1,
-              duration: 350,
-              useNativeDriver: true,
-            }),
-            Animated.timing(bar2, {
-              toValue: 0.4,
-              duration: 350,
-              useNativeDriver: true,
-            }),
-          ]),
-          Animated.sequence([
-            Animated.timing(bar3, {
-              toValue: 1,
-              duration: 450,
-              useNativeDriver: true,
-            }),
-            Animated.timing(bar3, {
-              toValue: 0.5,
-              duration: 450,
-              useNativeDriver: true,
-            }),
-          ]),
-        ])
-      );
+    scale.set(isPlaying ? withRepeat(withTiming(1, { duration }), -1, true) : withTiming(rest));
+    return () => cancelAnimation(scale);
+  }, [duration, isPlaying, rest, scale]);
 
-      animation.start();
+  const style = useAnimatedStyle(() => ({ transform: [{ scaleY: scale.get() }] }));
+  return <Animated.View style={[styles.bar, { backgroundColor: theme.accent.primary }, style]} />;
+}
 
-      return () => animation.stop();
-    } else {
-      // Pause state - set bars to static heights
-      Animated.parallel([
-        Animated.timing(bar1, {
-          toValue: 0.3,
-          duration: 200,
-          useNativeDriver: true,
-        }),
-        Animated.timing(bar2, {
-          toValue: 0.5,
-          duration: 200,
-          useNativeDriver: true,
-        }),
-        Animated.timing(bar3, {
-          toValue: 0.7,
-          duration: 200,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    }
-  }, [isPlaying, bar1, bar2, bar3]);
-
+export default function NowPlayingIndicator({ isPlaying }: { isPlaying: boolean }) {
   return (
     <View style={styles.container}>
-      <Animated.View
-        style={[
-          styles.bar,
-          {
-            backgroundColor: theme.accent.primary,
-            transform: [{ scaleY: bar1 }],
-          },
-        ]}
-      />
-      <Animated.View
-        style={[
-          styles.bar,
-          {
-            backgroundColor: theme.accent.primary,
-            transform: [{ scaleY: bar2 }],
-          },
-        ]}
-      />
-      <Animated.View
-        style={[
-          styles.bar,
-          {
-            backgroundColor: theme.accent.primary,
-            transform: [{ scaleY: bar3 }],
-          },
-        ]}
-      />
+      {BARS.map((bar) => (
+        <Bar key={bar.duration} {...bar} isPlaying={isPlaying} />
+      ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: 16,
-    width: 16,
-  },
-  bar: {
-    width: 3,
-    height: 16,
-    marginHorizontal: 1,
-    borderRadius: 2,
-  },
+  container: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, width: 20, height: 16 },
+  bar: { width: 3, height: 16, borderRadius: 2 },
 });

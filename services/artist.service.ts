@@ -1,45 +1,35 @@
-// services/artist.service.ts
 import { apiClient } from '@/configs/axios.config';
+import { AlbumResult } from '@/types/albumSearch';
 import { ArtistDetailResponse } from '@/types/artistDetails';
+import { Song } from '@/types/searchSong';
+import { Page, saavnClient, withFallback } from './saavn.client';
+import { songService } from './song.service';
+
+async function publicPage<T>(artistId: string, kind: 'songs' | 'albums', page: number, sortBy: string, sortOrder: string): Promise<Page<T>> {
+  const response = await apiClient.get(`/artists/${artistId}/${kind}`, { params: { page, sortBy, sortOrder } });
+  const items: T[] = response.data.data?.[kind] ?? [];
+  return { items, hasMore: items.length > 0 && (page + 1) * items.length < (response.data.data?.total ?? 0) };
+}
 
 export const artistService = {
-  // Get artist details by ID
   getArtistDetails: async (artistId: string): Promise<ArtistDetailResponse> => {
     const response = await apiClient.get(`/artists/${artistId}`);
     return response.data;
   },
 
-  // Get artist details by URL link
-  getArtistDetailsByLink: async (link: string): Promise<ArtistDetailResponse> => {
-    const response = await apiClient.get('/artists', {
-      params: { link }
-    });
-    return response.data;
-  },
+  /** `page` starts at 0. */
+  getArtistSongs: (artistId: string, page = 0, sortBy = 'popularity', sortOrder = 'desc'): Promise<Page<Song>> =>
+    withFallback(
+      async () => {
+        const { items, hasMore } = await saavnClient.artistSongIds(artistId, page, sortBy, sortOrder);
+        return { items: await songService.getSongsByIds(items), hasMore };
+      },
+      () => publicPage<Song>(artistId, 'songs', page, sortBy, sortOrder)
+    ),
 
-  // Get artist songs with pagination
-  getArtistSongs: async (
-    artistId: string,
-    page: number = 0,
-    sortBy: string = 'popularity',
-    sortOrder: string = 'desc'
-  ): Promise<any> => {
-    const response = await apiClient.get(`/artists/${artistId}/songs`, {
-      params: { page, sortBy, sortOrder }
-    });
-    return response.data;
-  },
-
-  // Get artist albums with pagination
-  getArtistAlbums: async (
-    artistId: string,
-    page: number = 0,
-    sortBy: string = 'popularity',
-    sortOrder: string = 'desc'
-  ): Promise<any> => {
-    const response = await apiClient.get(`/artists/${artistId}/albums`, {
-      params: { page, sortBy, sortOrder }
-    });
-    return response.data;
-  },
+  getArtistAlbums: (artistId: string, page = 0, sortBy = 'popularity', sortOrder = 'desc'): Promise<Page<AlbumResult>> =>
+    withFallback(
+      () => saavnClient.artistAlbums(artistId, page, sortBy, sortOrder),
+      () => publicPage<AlbumResult>(artistId, 'albums', page, sortBy, sortOrder)
+    ),
 };

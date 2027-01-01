@@ -1,570 +1,430 @@
-// hooks/useAudioPlayerBackground.ts
-import { Song } from '@/types/searchSong';
-import { useAudioPlayer, useAudioPlayerStatus, setAudioModeAsync } from 'expo-audio';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import MediaControls from '../modules/expo-media-controls/src/index';
+import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-export const useAudioPlayerBackground = () => {
-  const player = useAudioPlayer();
+import MediaControls from '@/modules/expo-media-controls/src/index';
+import { downloadService } from '@/services/download.service';
+import { getSimilarSongs } from '@/services/similar.service';
+import { historyService, settingsService } from '@/services/storage.service';
+import { Song } from '@/types/searchSong';
+import { getArtistNames, getImageUrl, pickAudioUrl, shuffled, songTitle } from '@/utils/media';
+import { useSettings } from './useStorage';
+
+export type RepeatMode = 'off' | 'all' | 'one';
+
+interface QueueState {
+  songs: Song[];
+  index: number;
+  /** Play order before shuffle was switched on; null while shuffle is off. */
+  original: Song[] | null;
+}
+
+const EMPTY_QUEUE: QueueState = { songs: [], index: 0, original: null };
+
+// Kept beside the songs rather than on them, so the mark is never saved to history or playlists.
+const autoplaySongs = new WeakSet<Song>();
+
+/** True for songs autoplay added to the queue. */
+export const isAutoplaySong = (song: Song) => autoplaySongs.has(song);
+
+/** Where autoplay's upcoming songs begin; the listener's own songs go before this. */
+function autoplayStart({ songs, index }: QueueState): number {
+  const start = songs.findIndex((song, i) => i > index && autoplaySongs.has(song));
+  return start < 0 ? songs.length : start;
+}
+
+async function resolveSource(song: Song): Promise<string | undefined> {
+  const [settings, downloaded] = await Promise.all([
+    settingsService.getSettings(),
+    downloadService.getDownloadedSong(song.id).catch(() => null),
+  ]);
+  return downloaded?.localUri || pickAudioUrl(song, settings.audioQuality);
+}
+
+export function useAudioPlayerBackground({ onError }: { onError: (message: string) => void }) {
+  const player = useAudioPlayer(null, { updateInterval: 500 });
   const status = useAudioPlayerStatus(player);
 
+  const [queueState, setQueueState] = useState<QueueState>(EMPTY_QUEUE);
   const [currentTrack, setCurrentTrack] = useState<Song | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [duration, setDuration] = useState(0);
-  const [position, setPosition] = useState(0);
-  const [isLoading, setIsLoading] = useState(false);
-  const [queue, setQueue] = useState<Song[]>([]);
-  const [currentIndex, setCurrentIndex] = useState(0);
-
-  // Update refs whenever state changes
-  useEffect(() => {
-    queueRef.current = queue;
-  }, [queue]);
-
-  useEffect(() => {
-    currentIndexRef.current = currentIndex;
-  }, [currentIndex]);
+  const [isPreparing, setIsPreparing] = useState(false);
+  const [repeatMode, setRepeatModeState] = useState<RepeatMode>('off');
+  const [volume, setVolumeState] = useState(1);
   const [showAutoPlayNext, setShowAutoPlayNext] = useState(false);
-  const [autoPlayNextSong, setAutoPlayNextSong] = useState<Song | null>(null);
 
-  const isSeekingRef = useRef(false);
-  const lastPositionRef = useRef(0);
-  const hasPlayedNextRef = useRef(false);
-  const audioModeConfigured = useRef(false);
-  const lastUpdateTimeRef = useRef(0);
-  const lastPlaybackStateRef = useRef(false);
-  const isSingleSongPlayRef = useRef(false);
-  const currentIndexRef = useRef(0);
-  const queueRef = useRef<Song[]>([]);
+  // Native callbacks can fire while the app is in the background, so the
+  // source of truth for them lives in refs rather than in rendered state.
+  const queueRef = useRef<QueueState>(EMPTY_QUEUE);
+  const trackRef = useRef<Song | null>(null);
+  const repeatRef = useRef<RepeatMode>('off');
+  const loadIdRef = useRef(0);
+  const askBeforeNextRef = useRef(false);
+  const autoplayRef = useRef(false);
+  const extendingRef = useRef<{ song: Song; done: Promise<void> } | null>(null);
+  const { settings } = useSettings();
+  const autoplay = settings?.autoplay ?? false;
 
-  // Configure audio mode for background playback (once)
+  const commitQueue = useCallback((next: QueueState) => {
+    queueRef.current = next;
+    setQueueState(next);
+  }, []);
+
+  const stopAndClear = useCallback(async () => {
+    loadIdRef.current += 1;
+    player.pause();
+    trackRef.current = null;
+    setCurrentTrack(null);
+    setIsPreparing(false);
+    setShowAutoPlayNext(false);
+    commitQueue({ ...EMPTY_QUEUE, original: queueRef.current.original ? [] : null });
+    await MediaControls.clearNowPlaying().catch(() => false);
+  }, [commitQueue, player]);
+
+  /** Adds similar songs once the last song in the queue is playing. */
+  const extendQueue = useCallback(async () => {
+    const canExtend = (song: Song | undefined) => {
+      const { songs, index } = queueRef.current;
+      return !!song && songs[index] === song && index === songs.length - 1 && autoplayRef.current && repeatRef.current === 'off';
+    };
+    const song = queueRef.current.songs[queueRef.current.index];
+    if (!canExtend(song)) return;
+    if (extendingRef.current?.song === song) return extendingRef.current.done;
+
+    const done = (async () => {
+      const similar = await getSimilarSongs(song, new Set(queueRef.current.songs.map(({ id }) => id)));
+      if (extendingRef.current?.song === song) extendingRef.current = null;
+      // The queue may have changed while these were loading.
+      if (similar.length === 0 || !canExtend(song)) return;
+      similar.forEach((item) => autoplaySongs.add(item));
+      commitQueue({ ...queueRef.current, songs: [...queueRef.current.songs, ...similar] });
+    })();
+    extendingRef.current = { song, done };
+    return done;
+  }, [commitQueue]);
+
+  const dropAutoplay = useCallback(() => {
+    const state = queueRef.current;
+    const songs = state.songs.filter((song, i) => i <= state.index || !autoplaySongs.has(song));
+    if (songs.length !== state.songs.length) commitQueue({ ...state, songs });
+  }, [commitQueue]);
+
   useEffect(() => {
-    async function setupAudioMode() {
-      if (audioModeConfigured.current) return;
+    autoplayRef.current = autoplay;
+    if (autoplay) void extendQueue();
+    else dropAutoplay();
+  }, [autoplay, dropAutoplay, extendQueue]);
+
+  const loadTrack = useCallback(
+    async (song: Song) => {
+      const loadId = ++loadIdRef.current;
+      setShowAutoPlayNext(false);
+      setIsPreparing(true);
+      trackRef.current = song;
+      setCurrentTrack(song);
 
       try {
+        // Re-applied per track: required for transitions while the phone is locked.
         await setAudioModeAsync({
           playsInSilentMode: true,
           shouldPlayInBackground: true,
           interruptionMode: 'doNotMix',
         });
-        audioModeConfigured.current = true;
-      } catch (error) {
-        console.error('Error configuring audio mode:', error);
-      }
-    }
-
-    setupAudioMode();
-  }, []);
-
-  // Update state based on player status
-  useEffect(() => {
-    if (!status.isLoaded) {
-      setIsLoading(true);
-      return;
-    }
-
-    setIsLoading(false);
-
-    const playerIsPlaying = status.playing || false;
-    if (playerIsPlaying !== isPlaying) {
-      setIsPlaying(playerIsPlaying);
-    }
-
-    const statusDuration = status.duration || 0;
-    if (statusDuration > 0 && Math.abs(statusDuration - duration) > 0.1) {
-      setDuration(statusDuration);
-    }
-
-    const statusPosition = status.currentTime || 0;
-    const now = Date.now();
-
-    // Only update position if:
-    // 1. Not currently seeking
-    // 2. Position moved forward (or backward by more than threshold - user seeked)
-    // 3. Enough time passed since last update (throttle updates)
-    if (statusPosition >= 0 && !isSeekingRef.current) {
-      const positionDiff = statusPosition - lastPositionRef.current;
-      const timeSinceLastUpdate = now - lastUpdateTimeRef.current;
-
-      // Update if position moved forward, or if it jumped backward significantly (user seeked)
-      const shouldUpdate =
-        positionDiff > 0.2 || // Forward progress
-        positionDiff < -1 || // Significant backward jump (seek)
-        timeSinceLastUpdate > 1000; // Or enough time passed (1 second)
-
-      if (shouldUpdate) {
-        setPosition(statusPosition);
-        lastPositionRef.current = statusPosition;
-        lastUpdateTimeRef.current = now;
-      }
-    }
-  }, [status.isLoaded, status.playing, status.duration, status.currentTime, isPlaying, duration]);
-
-  // Play a specific song from the queue by index
-  const playSongAtIndex = useCallback(async (index: number, queueToUse?: Song[]) => {
-    const currentQueue = queueToUse || queue;
-
-    if (index < 0 || index >= currentQueue.length) {
-      console.error('Invalid queue index:', index, 'Queue length:', currentQueue.length);
-      return;
-    }
-
-    const song = currentQueue[index];
-    try {
-      setIsLoading(true);
-      hasPlayedNextRef.current = false; // Reset flag when manually changing songs
-
-      // Always re-configure audio mode for background playback
-      // This is critical for transitions while phone is locked
-      await setAudioModeAsync({
-        playsInSilentMode: true,
-        shouldPlayInBackground: true,
-        interruptionMode: 'doNotMix',
-      });
-
-      // Get the best quality audio URL
-      const audioUrl = song.downloadUrl?.find(u => u.quality === '320kbps')?.url ||
-                      song.downloadUrl?.find(u => u.quality === '160kbps')?.url ||
-                      song.downloadUrl?.[0]?.url;
-
-      if (!audioUrl) {
-        console.error('No audio URL available for song:', song.name);
-        setIsLoading(false);
-        return;
-      }
-
-      // Update state before replacing track
-      setCurrentTrack(song);
-      setCurrentIndex(index);
-      setPosition(0);
-      lastPositionRef.current = 0;
-      setDuration(0);
-
-      // Replace the current track and start playback
-      player.replace(audioUrl);
-
-      // Small delay to ensure the track is loaded before playing
-      await new Promise(resolve => setTimeout(resolve, 50));
-
-      // Start playback
-      player.play();
-      setIsPlaying(true);
-      setIsLoading(false);
-      lastPlaybackStateRef.current = true;
-
-      // Update media notification
-      const artworkUrl = song.image?.find(img => img.quality === '500x500')?.url || song.image?.[0]?.url || '';
-      console.log('[playSongAtIndex] Updating notification for:', song.name, 'artwork:', artworkUrl ? 'available' : 'missing');
-
-      MediaControls.updateNowPlaying({
-        title: song.name,
-        artist: song.artists?.primary?.map(a => a.name).join(', ') || 'Unknown Artist',
-        album: song.album?.name || '',
-        artworkUrl: artworkUrl,
-        duration: song.duration || 0,
-      }).then(() => {
-        console.log('[playSongAtIndex] Notification updated successfully for:', song.name);
-      }).catch(error => {
-        console.error('[playSongAtIndex] Failed to update now playing:', error);
-      });
-    } catch (error) {
-      console.error('Error playing audio:', error);
-      setIsLoading(false);
-    }
-  }, [queue, player]);
-
-  // Play audio function - sets up queue and plays first song
-  const playAudio = useCallback(async (song: Song, playlistSongs?: Song[]) => {
-    try {
-      // Validate song object
-      if (!song || typeof song !== 'object' || !song.id) {
-        console.error('Invalid song object passed to playAudio:', song);
-        return;
-      }
-
-      // If playlistSongs provided, this is a single song from a playlist
-      // We'll set up the queue with all songs but mark it as single play for auto-play feature
-      if (playlistSongs && playlistSongs.length > 1) {
-        const songIndex = playlistSongs.findIndex(s => s.id === song.id);
-        if (songIndex !== -1) {
-          isSingleSongPlayRef.current = true;
-          setQueue(playlistSongs);
-          setCurrentIndex(songIndex);
-          // Check if there's a next song to show auto-play
-          if (songIndex < playlistSongs.length - 1) {
-            setAutoPlayNextSong(playlistSongs[songIndex + 1]);
-          }
-        } else {
-          // Song not found in playlist, just play single
-          isSingleSongPlayRef.current = false;
-          setQueue([song]);
-          setCurrentIndex(0);
-          setAutoPlayNextSong(null);
+        const uri = await resolveSource(song);
+        if (loadId !== loadIdRef.current) return; // a newer track was requested
+        if (!uri) {
+          player.pause();
+          onError(`"${songTitle(song)}" is not available to play`);
+          return;
         }
-      } else {
-        // Regular single song play
-        isSingleSongPlayRef.current = false;
-        setQueue([song]);
-        setCurrentIndex(0);
-        setAutoPlayNextSong(null);
-      }
 
-      setShowAutoPlayNext(false);
-      setIsLoading(true);
-
-      // Get the best quality audio URL
-      const audioUrl = song.downloadUrl?.find(u => u.quality === '320kbps')?.url ||
-                      song.downloadUrl?.find(u => u.quality === '160kbps')?.url ||
-                      song.downloadUrl?.[0]?.url;
-
-      if (!audioUrl) {
-        console.error('No audio URL available for song:', song.name);
-        setIsLoading(false);
-        return;
-      }
-
-
-      // Replace the current track
-      player.replace(audioUrl);
-      setCurrentTrack(song);
-      setPosition(0);
-      lastPositionRef.current = 0;
-      setDuration(0);
-
-      // Start playback
-      player.play();
-      setIsPlaying(true);
-      setIsLoading(false);
-      lastPlaybackStateRef.current = true;
-
-      // Update media notification
-      const artworkUrl = song.image?.find(img => img.quality === '500x500')?.url || song.image?.[0]?.url || '';
-      console.log('[playAudio] Updating notification for:', song.name, 'artwork:', artworkUrl ? 'available' : 'missing');
-
-      MediaControls.updateNowPlaying({
-        title: song.name,
-        artist: song.artists?.primary?.map(a => a.name).join(', ') || 'Unknown Artist',
-        album: song.album?.name || '',
-        artworkUrl: artworkUrl,
-        duration: song.duration || 0,
-      }).then(() => {
-        console.log('[playAudio] Notification updated successfully for:', song.name);
-      }).catch(error => {
-        console.error('[playAudio] Failed to update now playing:', error);
-      });
-    } catch (error) {
-      console.error('Error playing audio:', error);
-      setIsLoading(false);
-    }
-  }, [player]);
-
-  // Play queue - sets up queue with multiple songs
-  const playQueue = useCallback(async (songs: Song[], startIndex: number = 0) => {
-    if (!songs || songs.length === 0) {
-      console.error('Empty songs array passed to playQueue');
-      return;
-    }
-
-    setQueue(songs);
-    // Pass the songs array directly to avoid state update timing issues
-    await playSongAtIndex(startIndex, songs);
-  }, [playSongAtIndex]);
-
-  // Play next song in queue
-  const playNext = useCallback(async () => {
-    setShowAutoPlayNext(false);
-    isSingleSongPlayRef.current = false; // Reset single song play flag
-    if (currentIndex < queue.length - 1) {
-      const nextIndex = currentIndex + 1;
-      await playSongAtIndex(nextIndex);
-      // Update next song for auto-play if there's another one after the next song
-      const songAfterNext = nextIndex + 1;
-      if (songAfterNext < queue.length) {
-        setAutoPlayNextSong(queue[songAfterNext]);
-      } else {
-        setAutoPlayNextSong(null);
-      }
-    }
-  }, [currentIndex, queue, playSongAtIndex]);
-
-  // Cancel auto-play next
-  const cancelAutoPlayNext = useCallback(() => {
-    setShowAutoPlayNext(false);
-    hasPlayedNextRef.current = false; // Allow re-trigger if user plays again
-  }, []);
-
-  // Auto-play next song when current song ends
-  useEffect(() => {
-    const statusPosition = status.currentTime || 0;
-    const statusDuration = status.duration || 0;
-
-    if (status.isLoaded && statusDuration > 0) {
-      const isNearEnd = Math.abs(statusPosition - statusDuration) < 1;
-      const hasEnded = !status.playing && statusPosition > 0 && isNearEnd;
-
-      // Use refs to get current values
-      const index = currentIndexRef.current;
-      const q = queueRef.current;
-
-      // Only auto-play if we haven't already played next for this song
-      if (hasEnded && q.length > 0 && index < q.length - 1 && !hasPlayedNextRef.current) {
-        hasPlayedNextRef.current = true; // Prevent multiple triggers
-
-        // If this was a single song play from a playlist, show auto-play countdown
-        if (isSingleSongPlayRef.current) {
-          const nextSong = q[index + 1];
-          setAutoPlayNextSong(nextSong);
-          setShowAutoPlayNext(true);
-          // Don't auto-play immediately, let the countdown handle it
-        } else {
-          // Regular queue play - auto-advance immediately (no setTimeout for more reliability when locked)
-          playSongAtIndex(index + 1);
-        }
-      }
-    }
-  }, [status.isLoaded, status.playing, status.currentTime, status.duration, playSongAtIndex]);
-
-  // Play previous song in queue
-  const playPrevious = useCallback(async () => {
-    if (currentIndex > 0) {
-      await playSongAtIndex(currentIndex - 1);
-    }
-  }, [currentIndex, playSongAtIndex]);
-
-  // Add song to queue
-  const addToQueue = useCallback((song: Song) => {
-    setQueue(prevQueue => [...prevQueue, song]);
-  }, []);
-
-  // Remove song from queue by index
-  const removeFromQueue = useCallback((index: number) => {
-    setQueue(prevQueue => {
-      const newQueue = [...prevQueue];
-      newQueue.splice(index, 1);
-
-      // Adjust current index if needed
-      if (index < currentIndex) {
-        setCurrentIndex(prev => prev - 1);
-      } else if (index === currentIndex) {
-        // If we're removing the current song, stop playback
-        player.pause();
-        setCurrentTrack(null);
-        setIsPlaying(false);
-        // Lock screen controls cleanup handled by native module
-      }
-
-      return newQueue;
-    });
-  }, [currentIndex, player]);
-
-  // Clear queue
-  const clearQueue = useCallback(() => {
-    setQueue([]);
-    setCurrentIndex(0);
-  }, []);
-
-  // Pause audio
-  const pauseAudio = useCallback(async () => {
-    try {
-      player.pause();
-    } catch (error) {
-      console.error('Error pausing audio:', error);
-    }
-  }, [player]);
-
-  // Resume audio
-  const resumeAudio = useCallback(async () => {
-    try {
-      if (currentTrack) {
+        player.replace({ uri });
         player.play();
+
+        void extendQueue();
+        historyService.addToHistory(song).catch(() => {});
+        MediaControls.updateNowPlaying({
+          title: songTitle(song),
+          artist: getArtistNames(song),
+          album: song.album?.name || '',
+          artworkUrl: getImageUrl(song.image),
+          duration: song.duration || 0,
+        }).catch((error) => console.error('Failed to update now playing:', error));
+      } catch (error) {
+        console.error('Error playing audio:', error);
+        if (loadId === loadIdRef.current) onError('Playback failed. Check your connection and try again.');
+      } finally {
+        if (loadId === loadIdRef.current) setIsPreparing(false);
       }
-    } catch (error) {
-      console.error('Error resuming audio:', error);
-    }
-  }, [currentTrack, player]);
+    },
+    [extendQueue, onError, player]
+  );
 
-  // Stop audio
-  const stopAudio = useCallback(async () => {
-    try {
-      player.pause();
-      player.seekTo(0);
-      setPosition(0);
-      lastPositionRef.current = 0;
+  const playSongAtIndex = useCallback(
+    async (index: number) => {
+      const { songs } = queueRef.current;
+      if (index < 0 || index >= songs.length) return;
+      askBeforeNextRef.current = false;
+      commitQueue({ ...queueRef.current, index });
+      await loadTrack(songs[index]);
+    },
+    [commitQueue, loadTrack]
+  );
 
-      // Clear media notification
-      MediaControls.clearNowPlaying().catch(error => {
-        console.error('Failed to clear now playing:', error);
-      });
-    } catch (error) {
-      console.error('Error stopping audio:', error);
-    }
-  }, [player]);
+  const playQueue = useCallback(
+    async (songs: Song[], startIndex = 0, options: { shuffle?: boolean } = {}) => {
+      if (songs.length === 0) return;
+      const shuffle = options.shuffle ?? queueRef.current.original !== null;
+      askBeforeNextRef.current = false;
 
-  // Toggle play/pause
-  const togglePlayPause = useCallback(async () => {
-    try {
-      if (isPlaying) {
-        await pauseAudio();
+      if (shuffle) {
+        const start = options.shuffle ? Math.floor(Math.random() * songs.length) : startIndex;
+        const rest = songs.filter((_, i) => i !== start);
+        commitQueue({ songs: [songs[start], ...shuffled(rest)], index: 0, original: songs });
       } else {
-        await resumeAudio();
+        commitQueue({ songs, index: startIndex, original: null });
       }
-    } catch (error) {
-      console.error('Error toggling play/pause:', error);
-    }
-  }, [isPlaying, pauseAudio, resumeAudio]);
+      await loadTrack(queueRef.current.songs[queueRef.current.index]);
+    },
+    [commitQueue, loadTrack]
+  );
 
-  // Seek to position
-  const seekTo = useCallback(async (positionSeconds: number) => {
-    try {
-      isSeekingRef.current = true;
-      player.seekTo(positionSeconds);
-      setPosition(positionSeconds);
-      lastPositionRef.current = positionSeconds;
+  /** Plays one song. With `context`, the rest of the list is offered after a short countdown. */
+  const playAudio = useCallback(
+    async (song: Song, context?: Song[]) => {
+      const index = context?.findIndex((item) => item.id === song.id) ?? -1;
+      const inContext = !!context && context.length > 1 && index >= 0;
+      await playQueue(inContext ? context : [song], inContext ? index : 0);
+      askBeforeNextRef.current = inContext;
+    },
+    [playQueue]
+  );
 
-      setTimeout(() => {
-        isSeekingRef.current = false;
-      }, 200);
-    } catch (error) {
-      console.error('Error seeking:', error);
-      isSeekingRef.current = false;
-    }
-  }, [player]);
-
-  // Set volume
-  const setVolume = useCallback((volumeLevel: number) => {
-    try {
-      player.volume = volumeLevel;
-    } catch (error) {
-      console.error('Error setting volume:', error);
-    }
-  }, [player]);
-
-  // Format time helper
-  const formatTime = useCallback((seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  const nextIndex = useCallback((): number | null => {
+    const { songs, index } = queueRef.current;
+    if (index < songs.length - 1) return index + 1;
+    return repeatRef.current === 'all' && songs.length > 0 ? 0 : null;
   }, []);
 
-  // Get progress percentage
-  const getProgress = useCallback(() => {
-    return duration > 0 ? (position / duration) * 100 : 0;
-  }, [position, duration]);
+  const playNext = useCallback(async () => {
+    const next = nextIndex();
+    setShowAutoPlayNext(false);
+    if (next !== null) await playSongAtIndex(next);
+  }, [nextIndex, playSongAtIndex]);
 
-  // Stop and clear
-  const stopAndClear = useCallback(async () => {
-    try {
-      if (currentTrack) {
-        player.pause();
-      }
-      player.seekTo(0);
-      setCurrentTrack(null);
-      setIsPlaying(false);
-      setPosition(0);
-      setDuration(0);
-      setIsLoading(false);
+  const syncPlaybackState = useCallback(
+    (isPlaying: boolean, position: number) => {
+      if (!trackRef.current) return;
+      MediaControls.updatePlaybackState(isPlaying, position).catch(() => false);
+    },
+    []
+  );
 
-      // Clear media notification
-      MediaControls.clearNowPlaying().catch(error => {
-        console.error('Failed to clear now playing:', error);
-      });
-    } catch (error) {
-      console.error('Error in stopAndClear:', error);
-      setCurrentTrack(null);
-      setIsPlaying(false);
-      setPosition(0);
-      setDuration(0);
-      setIsLoading(false);
+  const seekTo = useCallback(
+    async (seconds: number) => {
+      await player.seekTo(seconds);
+      syncPlaybackState(player.playing, seconds);
+    },
+    [player, syncPlaybackState]
+  );
+
+  const playPrevious = useCallback(async () => {
+    const { songs, index } = queueRef.current;
+    if (player.currentTime > 3 || (index === 0 && repeatRef.current !== 'all')) {
+      await seekTo(0);
+    } else {
+      await playSongAtIndex(index > 0 ? index - 1 : songs.length - 1);
     }
-  }, [currentTrack, player]);
+  }, [playSongAtIndex, player, seekTo]);
 
-  // Update playback state in notification
+  const handleTrackEnd = useCallback(async () => {
+    if (repeatRef.current === 'one') {
+      await seekTo(0);
+      player.play();
+      return;
+    }
+    const ended = trackRef.current;
+    if (nextIndex() === null) await extendQueue();
+    if (trackRef.current !== ended) return; // another song was started meanwhile
+    const next = nextIndex();
+    if (next === null) return;
+    if (askBeforeNextRef.current) {
+      setShowAutoPlayNext(true);
+    } else {
+      await playSongAtIndex(next);
+    }
+  }, [extendQueue, nextIndex, playSongAtIndex, player, seekTo]);
+
+  const resumeAudio = useCallback(async () => {
+    if (!trackRef.current) return;
+    // After the last track ends the player sits at the end of the file.
+    if (player.duration > 0 && player.currentTime >= player.duration - 0.5) await player.seekTo(0);
+    player.play();
+  }, [player]);
+
+  const togglePlayPause = useCallback(async () => {
+    if (player.playing) player.pause();
+    else await resumeAudio();
+  }, [player, resumeAudio]);
+
+  const toggleShuffle = useCallback(() => {
+    const { songs, index, original } = queueRef.current;
+    if (original) {
+      // Restore the original order, dropping removed songs and keeping added ones.
+      const remaining = new Set(songs);
+      const known = new Set(original);
+      const restored = [...original.filter((s) => remaining.has(s)), ...songs.filter((s) => !known.has(s))];
+      commitQueue({ songs: restored, index: Math.max(0, restored.indexOf(songs[index])), original: null });
+    } else {
+      const start = autoplayStart(queueRef.current);
+      commitQueue({
+        songs: [...songs.slice(0, index + 1), ...shuffled(songs.slice(index + 1, start)), ...songs.slice(start)],
+        index,
+        original: songs,
+      });
+    }
+  }, [commitQueue]);
+
+  const cycleRepeat = useCallback(() => {
+    const order: RepeatMode[] = ['off', 'all', 'one'];
+    const next = order[(order.indexOf(repeatRef.current) + 1) % order.length];
+    repeatRef.current = next;
+    setRepeatModeState(next);
+    // Repeating the queue should repeat only what the listener chose.
+    if (next === 'all') dropAutoplay();
+    else void extendQueue();
+  }, [dropAutoplay, extendQueue]);
+
+  const addToQueue = useCallback(
+    async (song: Song) => {
+      if (!trackRef.current) return playQueue([song]);
+      const state = queueRef.current;
+      const start = autoplayStart(state);
+      commitQueue({ ...state, songs: [...state.songs.slice(0, start), { ...song }, ...state.songs.slice(start)] });
+    },
+    [commitQueue, playQueue]
+  );
+
+  const playAfterCurrent = useCallback(
+    async (song: Song) => {
+      if (!trackRef.current) return playQueue([song]);
+      const state = queueRef.current;
+      const songs = [...state.songs];
+      songs.splice(state.index + 1, 0, { ...song });
+      commitQueue({ ...state, songs });
+    },
+    [commitQueue, playQueue]
+  );
+
+  const removeFromQueue = useCallback(
+    async (removed: number) => {
+      const { songs, index, original } = queueRef.current;
+      const next = songs.filter((_, i) => i !== removed);
+      if (next.length === 0) return stopAndClear();
+      const nextPosition = removed < index ? index - 1 : Math.min(index, next.length - 1);
+      commitQueue({ songs: next, index: nextPosition, original });
+      if (removed === index) await playSongAtIndex(nextPosition);
+    },
+    [commitQueue, playSongAtIndex, stopAndClear]
+  );
+
+  /** Drops everything except the song that is playing. */
+  const clearQueue = useCallback(() => {
+    const { songs, index, original } = queueRef.current;
+    const current = songs[index] ? [songs[index]] : [];
+    commitQueue({ songs: current, index: 0, original: original ? current : null });
+  }, [commitQueue]);
+
+  const setVolume = useCallback(
+    (level: number) => {
+      // expo-audio players are mutable native objects; volume is a plain setter.
+      Object.assign(player, { volume: level });
+      setVolumeState(level);
+    },
+    [player]
+  );
+
+  const cancelAutoPlayNext = useCallback(() => setShowAutoPlayNext(false), []);
+
+  // Listen directly so a track end is never lost to render batching.
   useEffect(() => {
-    if (!currentTrack || duration <= 0) return;
+    const subscription = player.addListener('playbackStatusUpdate', (update) => {
+      if (update.didJustFinish && trackRef.current) handleTrackEnd();
+    });
+    return () => subscription.remove();
+  }, [handleTrackEnd, player]);
 
-    // Update immediately when play/pause state changes or position changes significantly
-    const positionChanged = Math.abs(lastPositionRef.current - position) > 0.5;
+  useEffect(() => {
+    syncPlaybackState(status.playing, player.currentTime);
+  }, [player, status.playing, syncPlaybackState]);
 
-    if (lastPlaybackStateRef.current !== isPlaying || positionChanged) {
-      lastPlaybackStateRef.current = isPlaying;
-      MediaControls.updatePlaybackState(isPlaying, position).catch(error => {
-        console.error('Failed to update playback state:', error);
-      });
-    }
-  }, [isPlaying, position, currentTrack, duration]);
-
-  // Handle media control events - using refs to avoid stale closures
   useEffect(() => {
     const subscriptions = [
-      MediaControls.onPlay(() => {
-        player.play();
-      }),
-      MediaControls.onPause(() => {
-        player.pause();
-      }),
-      MediaControls.onNext(() => {
-        // Use refs to get current values
-        const index = currentIndexRef.current;
-        const q = queueRef.current;
-        if (index < q.length - 1) {
-          playSongAtIndex(index + 1);
-        }
-      }),
-      MediaControls.onPrevious(() => {
-        // Use refs to get current values
-        const index = currentIndexRef.current;
-        if (index > 0) {
-          playSongAtIndex(index - 1);
-        }
-      }),
+      MediaControls.onPlay(() => void resumeAudio()),
+      MediaControls.onPause(() => player.pause()),
+      MediaControls.onNext(() => void playNext()),
+      MediaControls.onPrevious(() => void playPrevious()),
       MediaControls.onSeek((event) => {
-        if (event.position !== undefined) {
-          player.seekTo(event.position);
-        }
+        if (event.position !== undefined) seekTo(event.position);
       }),
-      MediaControls.onStop(() => {
-        player.pause();
-        player.seekTo(0);
-        MediaControls.clearNowPlaying().catch(() => {});
-      }),
+      MediaControls.onStop(() => void stopAndClear()),
     ];
+    return () => subscriptions.forEach((subscription) => subscription.remove());
+  }, [playNext, playPrevious, player, resumeAudio, seekTo, stopAndClear]);
 
-    return () => {
-      subscriptions.forEach(sub => sub.remove());
-      MediaControls.clearNowPlaying().catch(error => {
-        console.error('Failed to clear now playing on unmount:', error);
-      });
-    };
-  }, [player, playSongAtIndex]);
+  useEffect(
+    () => () => {
+      MediaControls.clearNowPlaying().catch(() => false);
+    },
+    []
+  );
 
-  return {
-    currentTrack,
-    isPlaying,
-    duration,
-    position,
-    isLoading,
-    queue,
-    currentIndex,
-    showAutoPlayNext,
-    autoPlayNextSong,
-    playAudio,
-    playQueue,
-    playSongAtIndex,
-    playNext,
-    playPrevious,
-    addToQueue,
-    removeFromQueue,
-    clearQueue,
-    pauseAudio,
-    resumeAudio,
-    togglePlayPause,
-    stopAudio,
-    seekTo,
-    setVolume,
-    formatTime,
-    getProgress,
-    stopAndClear,
-    cancelAutoPlayNext,
-  };
-};
+  const isPlaying = status.playing;
+  const isLoading = isPreparing || (!!currentTrack && status.isBuffering && !status.playing);
+  const { songs: queue, index: currentIndex } = queueState;
+  const isShuffled = queueState.original !== null;
+  const hasNext = currentIndex < queue.length - 1 || (repeatMode === 'all' && queue.length > 0);
+
+  // Everything except the ticking position, so screens only re-render on real changes.
+  const controls = useMemo(
+    () => ({
+      currentTrack,
+      isPlaying,
+      isLoading,
+      queue,
+      currentIndex,
+      isShuffled,
+      repeatMode,
+      volume,
+      hasNext,
+      showAutoPlayNext,
+      playAudio,
+      playQueue,
+      playSongAtIndex,
+      playNext,
+      playPrevious,
+      playAfterCurrent,
+      addToQueue,
+      removeFromQueue,
+      clearQueue,
+      togglePlayPause,
+      toggleShuffle,
+      cycleRepeat,
+      seekTo,
+      setVolume,
+      stopAndClear,
+      cancelAutoPlayNext,
+    }),
+    [
+      currentTrack, isPlaying, isLoading, queue, currentIndex, isShuffled, repeatMode, volume, hasNext,
+      showAutoPlayNext, playAudio, playQueue, playSongAtIndex, playNext, playPrevious, playAfterCurrent,
+      addToQueue, removeFromQueue, clearQueue, togglePlayPause, toggleShuffle, cycleRepeat, seekTo,
+      setVolume, stopAndClear, cancelAutoPlayNext,
+    ]
+  );
+
+  const trackDuration = currentTrack?.duration || 0;
+  const duration = !isPreparing && status.duration > 0 ? status.duration : trackDuration;
+  const position = isPreparing ? 0 : status.currentTime;
+  const progress = useMemo(() => ({ position, duration }), [position, duration]);
+
+  return { controls, progress };
+}

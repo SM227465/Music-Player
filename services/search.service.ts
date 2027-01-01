@@ -1,83 +1,90 @@
-// services/apiService.ts
 import { apiClient } from '@/configs/axios.config';
-import { AlbumSearchResponse } from '@/types/albumSearch';
-import { ArtistSearchResponse } from '@/types/artistSearch';
-import { GlobalResultsResponse } from '@/types/globalSearch';
-import { SearchSongsResponse } from '@/types/searchSong';
-import { AxiosResponse } from 'axios';
+import { AlbumResult } from '@/types/albumSearch';
+import { ArtistResult } from '@/types/artistSearch';
+import { FeedItem } from '@/types/feed';
+import { GlobalResultsData } from '@/types/globalSearch';
+import { Song } from '@/types/searchSong';
+import { decodeHtmlEntities } from '@/utils/htmlDecode';
+import { getImageUrl } from '@/utils/media';
+import { pickTopResult, SearchNames } from '@/utils/searchCorrection';
+import { Page, saavnClient, toFeedItem, withFallback } from './saavn.client';
+import { songService } from './song.service';
+
+const PAGE_SIZE = 20;
+
+export interface SearchOverview {
+  /** JioSaavn's best guess at what was meant. */
+  top: FeedItem | null;
+  names: SearchNames;
+}
+
+async function publicPage<T>(path: string, query: string, page: number): Promise<Page<T>> {
+  const response = await apiClient.get(`/search/${path}`, { params: { query, page, limit: PAGE_SIZE } });
+  const items: T[] = response.data.data?.results ?? [];
+  return { items, hasMore: items.length === PAGE_SIZE };
+}
+
+const publicFeedItem = (item: GlobalResultsData['topQuery']['results'][number]): FeedItem => ({
+  id: item.id,
+  type: item.type,
+  title: decodeHtmlEntities(item.title),
+  url: item.url ?? '',
+  image: getImageUrl(item.image) ?? '',
+});
+
+const titles = (items: { title: string }[] = []) => items.map((item) => decodeHtmlEntities(item.title));
 
 export const searchService = {
-  // Global search
-  globalSearch: async (query: string): Promise<GlobalResultsResponse> => {
-    const response: AxiosResponse<GlobalResultsResponse> = await apiClient.get(`/search?query=${encodeURIComponent(query)}`);
-    return response.data;
-  },
+  overview: (query: string): Promise<SearchOverview> =>
+    withFallback(
+      async () => {
+        const { topquery, songs, albums, artists } = await saavnClient.suggestions(query);
+        const items = [songs, albums].flatMap((group) => (group?.data ?? []).map(toFeedItem));
+        const top = topquery?.data?.[0];
+        return {
+          top: pickTopResult(query, top && toFeedItem(top), items),
+          names: { top: titles(topquery?.data)[0], titles: [...titles(songs?.data), ...titles(albums?.data)], artists: titles(artists?.data) },
+        };
+      },
+      async () => {
+        const response = await apiClient.get('/search', { params: { query } });
+        const { topQuery, songs, albums, artists } = response.data.data as GlobalResultsData;
+        const [top] = topQuery.results.map(publicFeedItem);
+        const items = [songs, albums].flatMap((group) => group.results.map(publicFeedItem));
+        return {
+          top: pickTopResult(query, top, items),
+          names: { top: titles(topQuery.results)[0], titles: [...titles(songs.results), ...titles(albums.results)], artists: titles(artists.results) },
+        };
+      }
+    ),
 
-  // Search songs
-  searchSongs: async (query: string, page: number = 1, limit: number = 10): Promise<SearchSongsResponse> => {
-    const response = await apiClient.get(`/search/songs?query=${encodeURIComponent(query)}&page=${page}&limit=${limit}`);
-    return response.data;
-  },
-  // Search albums
-  searchAlbums: async (query: string, page: number = 1, limit: number = 10): Promise<AlbumSearchResponse> => {
-    const response = await apiClient.get(`/search/albums?query=${encodeURIComponent(query)}&page=${page}&limit=${limit}`);
-    return response.data;
-  },
+  songs: (query: string, page: number): Promise<Page<Song>> =>
+    withFallback(
+      async () => {
+        const { items, hasMore } = await saavnClient.songIds(query, page);
+        return { items: await songService.getSongsByIds(items), hasMore };
+      },
+      () => publicPage<Song>('songs', query, page)
+    ),
 
-  // Search artists
-  searchArtists: async (query: string, page: number = 1, limit: number = 10): Promise<ArtistSearchResponse> => {
-    const response = await apiClient.get(`/search/artists?query=${encodeURIComponent(query)}&page=${page}&limit=${limit}`);
-    return response.data;
-  },
+  albums: (query: string, page: number): Promise<Page<AlbumResult>> =>
+    withFallback(
+      () => saavnClient.albums(query, page),
+      () => publicPage<AlbumResult>('albums', query, page)
+    ),
 
-  /*
+  artists: (query: string, page: number): Promise<Page<ArtistResult>> =>
+    withFallback(
+      () => saavnClient.artists(query, page),
+      () => publicPage<ArtistResult>('artists', query, page)
+    ),
 
-  // Get song details
-  getSongDetails: async (songId: string) => {
-    const response = await apiClient.get(`/songs/${songId}`);
-    return response.data;
-  },
-
-  // Get album details
-  getAlbumDetails: async (albumId: string) => {
-    const response = await apiClient.get(`/albums/${albumId}`);
-    return response.data;
-  },
-
-  // Get artist details
-  getArtistDetails: async (artistId: string) => {
-    const response = await apiClient.get(`/artists/${artistId}`);
-    return response.data;
-  },
-
-  // Get trending songs
-  getTrendingSongs: async () => {
-    const response = await apiClient.get('/trending/songs');
-    return response.data;
-  },
-
-  // Get new releases
-  getNewReleases: async () => {
-    const response = await apiClient.get('/albums/new-releases');
-    return response.data;
-  },
-
-  // Get top charts
-  getTopCharts: async () => {
-    const response = await apiClient.get('/charts');
-    return response.data;
-  },
-
-  // Get featured playlists
-  getFeaturedPlaylists: async () => {
-    const response = await apiClient.get('/playlists/featured');
-    return response.data;
-  },
-
-  // Get playlist details
-  getPlaylistDetails: async (playlistId: string) => {
-    const response = await apiClient.get(`/playlists/${playlistId}`);
-    return response.data;
-  },
-  */
+  playlists: (query: string, page: number): Promise<Page<FeedItem>> =>
+    withFallback(
+      () => saavnClient.playlists(query, page),
+      async () => {
+        const { items, hasMore } = await publicPage<{ id: string; name: string; url: string; image: { quality: string; url: string }[] }>('playlists', query, page);
+        return { items: items.map((item) => ({ id: item.id, type: 'playlist', title: decodeHtmlEntities(item.name), url: item.url, image: getImageUrl(item.image) ?? '' })), hasMore };
+      }
+    ),
 };

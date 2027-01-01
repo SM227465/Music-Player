@@ -1,7 +1,15 @@
 // services/jiosaavn.service.ts
 
-const BASE_URL = 'https://jiosaavn-scraper.onrender.com/api/jiosaavn';
-const SUMIT_API_URL = 'https://saavn.sumit.co/api';
+import { AlbumDetail as Album } from '@/types/albumDetails';
+import { apiClient } from '@/configs/axios.config';
+import { apiEndpoints } from '@/configs/endpoints';
+import { Language } from '@/configs/languages';
+import { STORAGE_KEYS } from './storage.service';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { FeedItem, HomeShelf } from '@/types/feed';
+import { saavnClient, withFallback } from './saavn.client';
+
+const homeKey = (language: Language) => `${STORAGE_KEYS.HOME}:${language}`;
 
 export interface Release {
   id: string;
@@ -44,7 +52,7 @@ export interface ApiResponse<T> {
 class JioSaavnService {
   async getNewReleases(): Promise<Release[]> {
     try {
-      const response = await fetch(`${BASE_URL}/new-releases`);
+      const response = await fetch(`${apiEndpoints.assistance}/new-releases`);
       const data: ApiResponse<Release[]> = await response.json();
 
       if (data.success) {
@@ -59,7 +67,7 @@ class JioSaavnService {
 
   async getTopPlaylists(): Promise<Playlist[]> {
     try {
-      const response = await fetch(`${BASE_URL}/top-playlists`);
+      const response = await fetch(`${apiEndpoints.assistance}/top-playlists`);
       const data: ApiResponse<Playlist[]> = await response.json();
 
       if (data.success) {
@@ -74,7 +82,7 @@ class JioSaavnService {
 
   async getTopCharts(): Promise<Chart[]> {
     try {
-      const response = await fetch(`${BASE_URL}/top-charts`);
+      const response = await fetch(`${apiEndpoints.assistance}/top-charts`);
       const data: ApiResponse<Chart[]> = await response.json();
 
       if (data.success) {
@@ -89,7 +97,7 @@ class JioSaavnService {
 
   async getTopArtists(): Promise<Artist[]> {
     try {
-      const response = await fetch(`${BASE_URL}/top-artists`);
+      const response = await fetch(`${apiEndpoints.assistance}/top-artists`);
       const data: ApiResponse<Artist[]> = await response.json();
 
       if (data.success) {
@@ -102,58 +110,38 @@ class JioSaavnService {
     }
   }
 
-  async getHomepage(): Promise<{
-    trendingNow: any[];
-    topCharts: any[];
-    newReleases: any[];
-    editorialPicks: any[];
-    trendingPodcasts: any[];
-    freshHits: any[];
-    topGenresMoods: any[];
-    bestOf90s: any[];
-    newReleasesPop: any[];
-    allModules: Array<{
-      key: string;
-      title: string;
-      subtitle: any[];
-      items: any[];
-    }>;
-  }> {
-    try {
-      const response = await fetch(`${BASE_URL}/homepage`);
-      const data: ApiResponse<{
-        trendingNow: any[];
-        topCharts: any[];
-        newReleases: any[];
-        editorialPicks: any[];
-        trendingPodcasts: any[];
-        freshHits: any[];
-        topGenresMoods: any[];
-        bestOf90s: any[];
-        newReleasesPop: any[];
-        allModules: Array<{
-          key: string;
-          title: string;
-          subtitle: any[];
-          items: any[];
-        }>;
-      }> = await response.json();
-
-      if (data.success) {
-        return data.data;
+  async getHomeShelves(language: Language): Promise<HomeShelf[]> {
+    // Asked from the phone first: JioSaavn leaves shelves out for servers outside India.
+    const shelves = await withFallback(
+      () => saavnClient.homeShelves(language),
+      async () => {
+        const response = await apiClient.get<ApiResponse<{ allModules: HomeShelf[] }>>(`${apiEndpoints.assistance}/homepage`, {
+          params: { language },
+          timeout: 20_000,
+        });
+        return response.data.data?.allModules;
       }
-      throw new Error('Failed to fetch homepage data');
-    } catch (error) {
-      console.error('Error fetching homepage data:', error);
-      throw error;
-    }
+    );
+    if (!shelves?.length) throw new Error('The home feed is empty');
+    AsyncStorage.setItem(homeKey(language), JSON.stringify(shelves)).catch(() => {});
+    return shelves;
+  }
+
+  /** The last home feed that loaded, so the app opens with content even offline. */
+  async getSavedHomeShelves(language: Language): Promise<HomeShelf[] | null> {
+    const saved = await AsyncStorage.getItem(homeKey(language)).catch(() => null);
+    return saved ? JSON.parse(saved) : null;
+  }
+
+  async getTopSearches(): Promise<FeedItem[]> {
+    const response = await apiClient.get<ApiResponse<FeedItem[]>>(`${apiEndpoints.assistance}/top-searches`);
+    return response.data.data;
   }
 
   async getPlaylistDetails(playlistUrl: string, page: number = 0, limit: number = 50): Promise<any> {
-    `${SUMIT_API_URL}/playlists?link=${encodeURIComponent(playlistUrl)}&page=${page}&limit=${limit}`
     try {
       const response = await fetch(
-        `${SUMIT_API_URL}/playlists?link=${encodeURIComponent(playlistUrl)}&page=${page}&limit=${limit}`
+        `${apiEndpoints.base}/playlists?link=${encodeURIComponent(playlistUrl)}&page=${page}&limit=${limit}`
       );
       const data: ApiResponse<any> = await response.json();
 
@@ -167,10 +155,17 @@ class JioSaavnService {
     }
   }
 
+  async getAlbumById(albumId: string): Promise<Album> {
+    const response = await fetch(`${apiEndpoints.base}/albums?id=${encodeURIComponent(albumId)}`);
+    const data: ApiResponse<Album> = await response.json();
+    if (!data.success) throw new Error('Failed to fetch album details');
+    return data.data;
+  }
+
   async getAlbumDetails(albumUrl: string): Promise<any> {
     try {
       const response = await fetch(
-        `${SUMIT_API_URL}/albums?link=${encodeURIComponent(albumUrl)}`
+        `${apiEndpoints.base}/albums?link=${encodeURIComponent(albumUrl)}`
       );
       const data: ApiResponse<any> = await response.json();
 
