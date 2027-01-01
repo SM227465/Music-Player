@@ -139,44 +139,21 @@ class JioSaavnService {
   }
 
   async getPlaylistDetails(playlistUrl: string, page: number = 0, limit: number = 50): Promise<any> {
-    try {
-      const response = await fetch(
-        `${apiEndpoints.base}/playlists?link=${encodeURIComponent(playlistUrl)}&page=${page}&limit=${limit}`
-      );
-      const data: ApiResponse<any> = await response.json();
-
-      if (data.success) {
-        return data.data;
-      }
-      throw new Error('Failed to fetch playlist details');
-    } catch (error) {
-      console.error('Error fetching playlist details:', error);
-      throw error;
-    }
+    const response = await apiClient.get<ApiResponse<any>>('/playlists', { params: { link: playlistUrl, page, limit } });
+    if (!response.data.success) throw new Error('Failed to fetch playlist details');
+    return response.data.data;
   }
 
   async getAlbumById(albumId: string): Promise<Album> {
-    const response = await fetch(`${apiEndpoints.base}/albums?id=${encodeURIComponent(albumId)}`);
-    const data: ApiResponse<Album> = await response.json();
-    if (!data.success) throw new Error('Failed to fetch album details');
-    return data.data;
+    const response = await apiClient.get<ApiResponse<Album>>('/albums', { params: { id: albumId } });
+    if (!response.data.success) throw new Error('Failed to fetch album details');
+    return response.data.data;
   }
 
   async getAlbumDetails(albumUrl: string): Promise<any> {
-    try {
-      const response = await fetch(
-        `${apiEndpoints.base}/albums?link=${encodeURIComponent(albumUrl)}`
-      );
-      const data: ApiResponse<any> = await response.json();
-
-      if (data.success) {
-        return data.data;
-      }
-      throw new Error('Failed to fetch album details');
-    } catch (error) {
-      console.error('Error fetching album details:', error);
-      throw error;
-    }
+    const response = await apiClient.get<ApiResponse<any>>('/albums', { params: { link: albumUrl } });
+    if (!response.data.success) throw new Error('Failed to fetch album details');
+    return response.data.data;
   }
 }
 

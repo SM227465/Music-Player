@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-import { apiEndpoints } from './endpoints';
+import { apiEndpoints, backupFor } from './endpoints';
 
 export const apiClient = axios.create({
   timeout: 10000,
@@ -12,7 +12,7 @@ export const apiClient = axios.create({
 // Request interceptor
 apiClient.interceptors.request.use(
   (config) => {
-    config.baseURL = apiEndpoints.base;
+    config.baseURL ??= apiEndpoints.base;
     return config;
   },
   (error) => {
@@ -24,6 +24,14 @@ apiClient.interceptors.request.use(
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
+    const { config, response } = error;
+    const isDown = !response || response.status === 429 || response.status >= 500;
+    const backup = backupFor(config?.baseURL);
+    // Only a first attempt uses the chosen address, so this retries once. Full URLs belong to the other backend.
+    if (isDown && backup && config.baseURL === apiEndpoints.base && config.url?.startsWith('/')) {
+      return apiClient.request({ ...config, baseURL: backup });
+    }
+
     // Log detailed error information for debugging
     if (error.response) {
       // Server responded with error status
