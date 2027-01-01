@@ -1,43 +1,44 @@
 export const darkTheme = {
-  background: { primary: '#0B0714', secondary: '#151022', tertiary: '#211A33', elevated: '#191327', overlay: 'rgba(5, 2, 12, 0.6)' },
-  text: { primary: '#FFFFFF', secondary: 'rgba(255, 255, 255, 0.72)', tertiary: 'rgba(255, 255, 255, 0.56)', inverse: '#160C2B', accent: '#C4B5FD' },
-  accent: { primary: '#B79CFF', secondary: '#8B5CF6', tertiary: '#7C3AED', success: '#34D399', warning: '#FBBF24', error: '#FF8A9B', info: '#7DB7FF' },
-  gradient: { start: '#4C1D95', middle: '#1E1038', end: '#0B0714' },
+  background: { primary: '#0A0A0C', secondary: '#141416', tertiary: '#222225', elevated: '#1A1A1D', overlay: 'rgba(0, 0, 0, 0.6)' },
+  text: { primary: '#FFFFFF', secondary: 'rgba(255, 255, 255, 0.72)', tertiary: 'rgba(255, 255, 255, 0.56)' },
+  /** Rose from the app icon. `primary` is for text and icons, `fill` for solid controls with `onFill` on top. */
+  accent: { primary: '#FF5C82', fill: '#E6004F', onFill: '#FFFFFF', success: '#34D399', warning: '#FBBF24', error: '#FF8A5C', info: '#7DB7FF' },
+  gradient: { start: '#4A0F1E', middle: '#1A0D11', end: '#0A0A0C' },
   glass: {
     /** Inline cards and rows: translucent, never blurred. */
     fill: 'rgba(255, 255, 255, 0.08)',
     fillStrong: 'rgba(255, 255, 255, 0.15)',
     /** Tint laid over a live blur. */
-    tint: 'rgba(28, 18, 48, 0.42)',
+    tint: 'rgba(20, 20, 23, 0.46)',
     /** Used when blur is unavailable or Reduce Transparency is on. */
-    solid: 'rgba(30, 22, 48, 0.97)',
+    solid: 'rgba(28, 28, 31, 0.97)',
     border: 'rgba(255, 255, 255, 0.16)',
     highlight: 'rgba(255, 255, 255, 0.34)',
     track: 'rgba(255, 255, 255, 0.24)',
   },
   /** Gradient over the blurred artwork that keeps text readable. */
-  scrim: ['rgba(11, 7, 20, 0.45)', 'rgba(11, 7, 20, 0.74)', 'rgba(11, 7, 20, 0.94)'] as [string, string, string],
+  scrim: ['rgba(10, 10, 12, 0.45)', 'rgba(10, 10, 12, 0.74)', 'rgba(10, 10, 12, 0.94)'] as [string, string, string],
   shadow: { color: '#000000', opacity: 0.4 },
 };
 
 export type Theme = typeof darkTheme;
 
 export const lightTheme: Theme = {
-  background: { primary: '#F5F1FC', secondary: '#FFFFFF', tertiary: '#E9E2F7', elevated: '#FFFFFF', overlay: 'rgba(33, 20, 61, 0.35)' },
-  text: { primary: '#1B1130', secondary: 'rgba(27, 17, 48, 0.76)', tertiary: 'rgba(27, 17, 48, 0.64)', inverse: '#FFFFFF', accent: '#6D28D9' },
-  accent: { primary: '#6D35DE', secondary: '#7C3AED', tertiary: '#5B21B6', success: '#047857', warning: '#B45309', error: '#C81E43', info: '#1D4ED8' },
-  gradient: { start: '#D9C8FF', middle: '#EDE5FC', end: '#F5F1FC' },
+  background: { primary: '#F7F6F6', secondary: '#FFFFFF', tertiary: '#E8E6E6', elevated: '#FFFFFF', overlay: 'rgba(20, 18, 19, 0.35)' },
+  text: { primary: '#171516', secondary: 'rgba(23, 21, 22, 0.76)', tertiary: 'rgba(23, 21, 22, 0.66)' },
+  accent: { primary: '#C80045', fill: '#E6004F', onFill: '#FFFFFF', success: '#047857', warning: '#B45309', error: '#B3330A', info: '#1D4ED8' },
+  gradient: { start: '#FFD0D8', middle: '#FBEBED', end: '#F7F6F6' },
   glass: {
     fill: 'rgba(255, 255, 255, 0.55)',
     fillStrong: 'rgba(255, 255, 255, 0.82)',
     tint: 'rgba(255, 255, 255, 0.5)',
-    solid: 'rgba(250, 247, 255, 0.98)',
-    border: 'rgba(91, 33, 182, 0.14)',
+    solid: 'rgba(252, 251, 251, 0.98)',
+    border: 'rgba(23, 21, 22, 0.12)',
     highlight: 'rgba(255, 255, 255, 0.95)',
-    track: 'rgba(27, 17, 48, 0.18)',
+    track: 'rgba(23, 21, 22, 0.18)',
   },
-  scrim: ['rgba(245, 241, 252, 0.72)', 'rgba(245, 241, 252, 0.86)', 'rgba(245, 241, 252, 0.96)'],
-  shadow: { color: '#2E1065', opacity: 0.16 },
+  scrim: ['rgba(247, 246, 246, 0.72)', 'rgba(247, 246, 246, 0.86)', 'rgba(247, 246, 246, 0.96)'],
+  shadow: { color: '#1A1214', opacity: 0.16 },
 };
 
 // Re-exported here so components have a single import for theme values.

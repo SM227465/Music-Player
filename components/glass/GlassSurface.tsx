@@ -47,6 +47,8 @@ export function GlassSurface({ children, style, radius = borderRadius.xl, intens
         <BlurView
           style={StyleSheet.absoluteFill}
           intensity={intensity}
+          // Android divides intensity by this; the default of 4 barely frosts.
+          blurReductionFactor={1.5}
           tint={isDark ? 'dark' : 'light'}
           blurMethod="dimezisBlurViewSdk31Plus"
           blurTarget={blurTarget ?? undefined}

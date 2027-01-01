@@ -103,7 +103,7 @@ export default function HomeScreen() {
     <ScrollView
       showsVerticalScrollIndicator={false}
       contentContainerStyle={{ paddingBottom: contentBottom }}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.accent.primary} colors={[theme.accent.secondary]} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.accent.primary} colors={[theme.accent.fill]} />}
     >
       <ScreenTitle title={greeting()} />
       <ChipRow options={FILTERS} value={filter} onChange={setFilter} style={styles.chips} />

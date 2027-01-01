@@ -5,7 +5,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { useTheme } from '@/constants/theme';
 
-/** Blurred artwork that fills the screen, or Melodify's violet glow when nothing is playing. */
+/** Blurred artwork that fills the screen, or Melodify's rose glow when nothing is playing. */
 export function ArtworkBackdrop({ uri }: { uri?: string }) {
   const theme = useTheme();
   const { start, middle, end } = theme.gradient;

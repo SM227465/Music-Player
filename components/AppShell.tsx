@@ -76,12 +76,12 @@ export default function AppShell() {
           <MiniPlayer />
           <NavigationBar />
         </View>
-        <NoInternetBanner isVisible={isOffline} />
+        <NoInternetBanner isVisible={isOffline} bottom={chrome + spacing.sm} />
       </BlurTargetContext.Provider>
 
       <NowPlayingScreen />
       <BlurTargetContext.Provider value={null}>
-        <ToastHost bottom={chrome + spacing.md} />
+        <ToastHost bottom={chrome + spacing.md + (isOffline ? layout.touch : 0)} />
       </BlurTargetContext.Provider>
       <SheetHost />
     </View>

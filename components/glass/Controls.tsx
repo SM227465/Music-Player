@@ -24,8 +24,8 @@ export function IconButton({
   icon, label, onPress, size = layout.touch, iconSize: glyph = iconSize.md, variant = 'plain', color, active, disabled, style,
 }: IconButtonProps) {
   const theme = useTheme();
-  const background = { plain: 'transparent', glass: theme.glass.fillStrong, accent: theme.accent.primary }[variant];
-  const foreground = color ?? (variant === 'accent' ? theme.text.inverse : active ? theme.accent.primary : theme.text.primary);
+  const background = { plain: 'transparent', glass: theme.glass.fillStrong, accent: theme.accent.fill }[variant];
+  const foreground = color ?? (variant === 'accent' ? theme.accent.onFill : active ? theme.accent.primary : theme.text.primary);
 
   return (
     <Pressable
@@ -63,7 +63,7 @@ interface PillButtonProps {
 export function PillButton({ label, onPress, icon, variant = 'glass', disabled, style }: PillButtonProps) {
   const theme = useTheme();
   const filled = variant === 'accent';
-  const foreground = filled ? theme.text.inverse : variant === 'danger' ? theme.accent.error : theme.text.primary;
+  const foreground = filled ? theme.accent.onFill : variant === 'danger' ? theme.accent.error : theme.text.primary;
 
   return (
     <Pressable
@@ -77,7 +77,7 @@ export function PillButton({ label, onPress, icon, variant = 'glass', disabled, 
       style={({ pressed }) => [
         styles.pill,
         {
-          backgroundColor: filled ? theme.accent.primary : theme.glass.fillStrong,
+          backgroundColor: filled ? theme.accent.fill : theme.glass.fillStrong,
           borderColor: filled ? 'transparent' : theme.glass.border,
         },
         disabled && styles.disabled,

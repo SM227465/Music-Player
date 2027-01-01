@@ -31,7 +31,7 @@ interface PlayButtonProps {
 export default function PlayButton({ size, variant = 'accent', runsCountdown }: PlayButtonProps) {
   const theme = useTheme();
   const { isPlaying, isLoading, showAutoPlayNext, togglePlayPause, playNext, cancelAutoPlayNext } = usePlayer();
-  const color = variant === 'accent' ? theme.text.inverse : theme.text.primary;
+  const color = variant === 'accent' ? theme.accent.onFill : theme.text.primary;
   const counting = showAutoPlayNext && runsCountdown;
 
   const label = counting ? 'Play next song now. Hold to cancel.' : isPlaying ? 'Pause' : 'Play';
@@ -50,7 +50,7 @@ export default function PlayButton({ size, variant = 'accent', runsCountdown }: 
       style={({ pressed }) => [
         styles.button,
         { width: size, height: size, borderRadius: size / 2 },
-        variant === 'accent' && { backgroundColor: theme.accent.primary },
+        variant === 'accent' && { backgroundColor: theme.accent.fill },
         pressed && styles.pressed,
       ]}
     >

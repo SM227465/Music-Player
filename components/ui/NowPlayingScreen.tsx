@@ -81,7 +81,7 @@ function PlayerContent({ song }: { song: Song }) {
       </View>
 
       <View style={styles.artArea}>
-        <View style={[styles.artShadow, { borderRadius: borderRadius.xxl, shadowColor: theme.shadow.color }]}>
+        <View style={[styles.artShadow, { borderRadius: borderRadius.xxl, backgroundColor: theme.background.tertiary, shadowColor: theme.shadow.color }]}>
           <Artwork uri={getImageUrl(song.image)} size={artSize} radius={borderRadius.xxl} />
         </View>
       </View>
@@ -120,8 +120,8 @@ function PlayerContent({ song }: { song: Song }) {
           <View>
             <IconButton icon="repeat" label={repeatLabel} active={player.repeatMode !== 'off'} onPress={player.cycleRepeat} variant={player.repeatMode === 'off' ? 'plain' : 'glass'} />
             {player.repeatMode === 'one' && (
-              <View style={[styles.repeatOne, { backgroundColor: theme.accent.primary }]} pointerEvents="none">
-                <Text style={[styles.repeatOneText, { color: theme.text.inverse }]}>1</Text>
+              <View style={[styles.repeatOne, { backgroundColor: theme.accent.fill }]} pointerEvents="none">
+                <Text style={[styles.repeatOneText, { color: theme.accent.onFill }]}>1</Text>
               </View>
             )}
           </View>

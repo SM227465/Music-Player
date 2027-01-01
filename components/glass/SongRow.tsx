@@ -29,7 +29,7 @@ export const SongRow = memo(function SongRow({ song, onPress, number, subtitle, 
   const artist = subtitle ?? getArtistNames(song);
 
   return (
-    <View style={[styles.row, active && { backgroundColor: theme.glass.fillStrong }]}>
+    <View style={[styles.row, { backgroundColor: active ? theme.glass.fillStrong : 'transparent' }]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Play ${title} by ${artist}`}
@@ -79,6 +79,7 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.md,
     paddingLeft: spacing.sm,
     borderRadius: borderRadius.md,
+    overflow: 'hidden',
     borderCurve: 'continuous',
   },
   main: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm },

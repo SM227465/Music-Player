@@ -90,7 +90,7 @@ export default function ProfileScreen() {
               accessibilityLabel="Haptic feedback"
               value={settings?.enableHaptics ?? true}
               onValueChange={(enableHaptics) => updateSettings({ enableHaptics }).catch(() => toast('Could not save the setting'))}
-              trackColor={{ true: theme.accent.secondary, false: theme.glass.track }}
+              trackColor={{ true: theme.accent.fill, false: theme.glass.track }}
               thumbColor="#FFFFFF"
             />
           }

@@ -72,7 +72,7 @@ export function CollectionScreen<T>({
         ListFooterComponent={footer}
         ListHeaderComponent={
           <View style={styles.header}>
-            <Animated.View style={[styles.art, { shadowColor: theme.shadow.color, borderRadius: round ? artSize / 2 : borderRadius.xl }, artStyle]}>
+            <Animated.View style={[styles.art, { backgroundColor: theme.background.tertiary, shadowColor: theme.shadow.color, borderRadius: round ? artSize / 2 : borderRadius.xl }, artStyle]}>
               <Artwork uri={uri} size={artSize} radius={round ? artSize / 2 : borderRadius.xl} icon={icon} />
             </Animated.View>
             <Text accessibilityRole="header" style={[styles.title, { color: theme.text.primary }]} numberOfLines={3}>

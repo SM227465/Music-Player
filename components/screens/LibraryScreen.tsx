@@ -40,7 +40,7 @@ function SongCollection({ songs, loading, refresh, summary, empty, action, rowAc
       keyExtractor={(song, index) => `${song.id}-${index}`}
       showsVerticalScrollIndicator={false}
       contentContainerStyle={{ paddingBottom: contentBottom }}
-      refreshControl={<RefreshControl refreshing={false} onRefresh={refresh} tintColor={theme.accent.primary} colors={[theme.accent.secondary]} />}
+      refreshControl={<RefreshControl refreshing={false} onRefresh={refresh} tintColor={theme.accent.primary} colors={[theme.accent.fill]} />}
       ListHeaderComponent={
         songs.length > 0 ? (
           <View style={[styles.summary, { backgroundColor: theme.glass.fill, borderColor: theme.glass.border }]}>

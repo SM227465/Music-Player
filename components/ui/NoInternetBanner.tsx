@@ -1,19 +1,17 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeInUp, FadeOutUp } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 
 import { borderRadius, fontSize, fontWeight, spacing, useTheme } from '@/constants/theme';
 import { GlassSurface } from '../glass/GlassSurface';
 
-export default function NoInternetBanner({ isVisible }: { isVisible: boolean }) {
+export default function NoInternetBanner({ isVisible, bottom }: { isVisible: boolean; bottom: number }) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
   if (!isVisible) return null;
 
   return (
-    <Animated.View entering={FadeInUp} exiting={FadeOutUp} style={[styles.container, { top: insets.top + spacing.xs }]} pointerEvents="none">
+    <Animated.View entering={FadeInDown} exiting={FadeOutDown} style={[styles.container, { bottom }]} pointerEvents="none">
       <GlassSurface radius={borderRadius.full}>
         <View style={styles.content} accessibilityLiveRegion="polite">
           <Ionicons name="cloud-offline" size={18} color={theme.accent.warning} />
