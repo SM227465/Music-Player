@@ -30,7 +30,7 @@ function ProgressLine() {
 export default function MiniPlayer() {
   const theme = useTheme();
   const { currentTrack, hasNext, playNext, playPrevious, stopAndClear } = usePlayer();
-  const { isPlayerOpen, setPlayerOpen } = useUI();
+  const { setPlayerOpen } = useUI();
   const x = useSharedValue(0);
 
   const handleSwipe = (dx: number, dy: number) => {
@@ -78,7 +78,7 @@ export default function MiniPlayer() {
             </Pressable>
           </Animated.View>
         </GestureDetector>
-        <PlayButton size={44} variant="plain" runsCountdown={!isPlayerOpen} />
+        <PlayButton size={44} variant="plain" />
         <IconButton icon="play-skip-forward" label="Next song" onPress={playNext} disabled={!hasNext} iconSize={20} size={40} />
         <IconButton icon="close" label="Stop and close player" onPress={stopAndClear} iconSize={20} size={40} color={theme.text.secondary} />
       </View>

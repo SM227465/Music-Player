@@ -49,7 +49,6 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
   const [isPreparing, setIsPreparing] = useState(false);
   const [repeatMode, setRepeatModeState] = useState<RepeatMode>('off');
   const [volume, setVolumeState] = useState(1);
-  const [showAutoPlayNext, setShowAutoPlayNext] = useState(false);
 
   // Native callbacks can fire while the app is in the background, so the
   // source of truth for them lives in refs rather than in rendered state.
@@ -57,7 +56,6 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
   const trackRef = useRef<Song | null>(null);
   const repeatRef = useRef<RepeatMode>('off');
   const loadIdRef = useRef(0);
-  const askBeforeNextRef = useRef(false);
   const autoplayRef = useRef(false);
   const extendingRef = useRef<{ song: Song; done: Promise<void> } | null>(null);
   const { settings } = useSettings();
@@ -74,7 +72,6 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
     trackRef.current = null;
     setCurrentTrack(null);
     setIsPreparing(false);
-    setShowAutoPlayNext(false);
     commitQueue({ ...EMPTY_QUEUE, original: queueRef.current.original ? [] : null });
     await MediaControls.clearNowPlaying().catch(() => false);
   }, [commitQueue, player]);
@@ -116,7 +113,6 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
   const loadTrack = useCallback(
     async (song: Song) => {
       const loadId = ++loadIdRef.current;
-      setShowAutoPlayNext(false);
       setIsPreparing(true);
       trackRef.current = song;
       setCurrentTrack(song);
@@ -162,7 +158,6 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
     async (index: number) => {
       const { songs } = queueRef.current;
       if (index < 0 || index >= songs.length) return;
-      askBeforeNextRef.current = false;
       commitQueue({ ...queueRef.current, index });
       await loadTrack(songs[index]);
     },
@@ -173,7 +168,6 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
     async (songs: Song[], startIndex = 0, options: { shuffle?: boolean } = {}) => {
       if (songs.length === 0) return;
       const shuffle = options.shuffle ?? queueRef.current.original !== null;
-      askBeforeNextRef.current = false;
 
       if (shuffle) {
         const start = options.shuffle ? Math.floor(Math.random() * songs.length) : startIndex;
@@ -187,13 +181,12 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
     [commitQueue, loadTrack]
   );
 
-  /** Plays one song. With `context`, the rest of the list is offered after a short countdown. */
+  /** Plays one song. With `context`, the rest of the list follows it. */
   const playAudio = useCallback(
     async (song: Song, context?: Song[]) => {
       const index = context?.findIndex((item) => item.id === song.id) ?? -1;
       const inContext = !!context && context.length > 1 && index >= 0;
       await playQueue(inContext ? context : [song], inContext ? index : 0);
-      askBeforeNextRef.current = inContext;
     },
     [playQueue]
   );
@@ -206,7 +199,6 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
 
   const playNext = useCallback(async () => {
     const next = nextIndex();
-    setShowAutoPlayNext(false);
     if (next !== null) await playSongAtIndex(next);
   }, [nextIndex, playSongAtIndex]);
 
@@ -245,12 +237,8 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
     if (nextIndex() === null) await extendQueue();
     if (trackRef.current !== ended) return; // another song was started meanwhile
     const next = nextIndex();
-    if (next === null) return;
-    if (askBeforeNextRef.current) {
-      setShowAutoPlayNext(true);
-    } else {
-      await playSongAtIndex(next);
-    }
+    // No timers here: Android pauses them while the phone is locked.
+    if (next !== null) await playSongAtIndex(next);
   }, [extendQueue, nextIndex, playSongAtIndex, player, seekTo]);
 
   const resumeAudio = useCallback(async () => {
@@ -342,8 +330,6 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
     [player]
   );
 
-  const cancelAutoPlayNext = useCallback(() => setShowAutoPlayNext(false), []);
-
   // Listen directly so a track end is never lost to render batching.
   useEffect(() => {
     const subscription = player.addListener('playbackStatusUpdate', (update) => {
@@ -395,7 +381,6 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
       repeatMode,
       volume,
       hasNext,
-      showAutoPlayNext,
       playAudio,
       playQueue,
       playSongAtIndex,
@@ -411,13 +396,12 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
       seekTo,
       setVolume,
       stopAndClear,
-      cancelAutoPlayNext,
     }),
     [
       currentTrack, isPlaying, isLoading, queue, currentIndex, isShuffled, repeatMode, volume, hasNext,
-      showAutoPlayNext, playAudio, playQueue, playSongAtIndex, playNext, playPrevious, playAfterCurrent,
+      playAudio, playQueue, playSongAtIndex, playNext, playPrevious, playAfterCurrent,
       addToQueue, removeFromQueue, clearQueue, togglePlayPause, toggleShuffle, cycleRepeat, seekTo,
-      setVolume, stopAndClear, cancelAutoPlayNext,
+      setVolume, stopAndClear,
     ]
   );
 

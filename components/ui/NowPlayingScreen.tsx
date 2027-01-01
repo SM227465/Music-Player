@@ -115,7 +115,7 @@ function PlayerContent({ song }: { song: Song }) {
         <View style={styles.controls}>
           <IconButton icon="shuffle" label="Shuffle" active={player.isShuffled} onPress={player.toggleShuffle} variant={player.isShuffled ? 'glass' : 'plain'} />
           <IconButton icon="play-skip-back" label="Previous song" onPress={player.playPrevious} iconSize={iconSize.lg} size={52} />
-          <PlayButton size={72} runsCountdown />
+          <PlayButton size={72} />
           <IconButton icon="play-skip-forward" label="Next song" onPress={player.playNext} disabled={!player.hasNext} iconSize={iconSize.lg} size={52} />
           <View>
             <IconButton icon="repeat" label={repeatLabel} active={player.repeatMode !== 'off'} onPress={player.cycleRepeat} variant={player.repeatMode === 'off' ? 'plain' : 'glass'} />
