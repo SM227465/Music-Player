@@ -1,9 +1,8 @@
 import axios from 'axios';
 
-const API_BASE_URL = 'https://saavn.sumit.co/api';
+import { apiEndpoints } from './endpoints';
 
 export const apiClient = axios.create({
-  baseURL: API_BASE_URL,
   timeout: 10000,
   headers: {
     'Content-Type': 'application/json',
@@ -13,6 +12,7 @@ export const apiClient = axios.create({
 // Request interceptor
 apiClient.interceptors.request.use(
   (config) => {
+    config.baseURL = apiEndpoints.base;
     return config;
   },
   (error) => {

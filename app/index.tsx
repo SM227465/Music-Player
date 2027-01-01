@@ -1,5 +1,3 @@
-import { Redirect } from 'expo-router';
+import AppShell from '@/components/AppShell';
 
-export default function Index() {
-  return <Redirect href="/(tabs)" />;
-}
+export default AppShell;

@@ -69,6 +69,15 @@ export const useAlbumDetails = (albumUrl: string, enabled: boolean = true) => {
   });
 };
 
+export const useAlbumById = (albumId: string) => {
+  return useQuery({
+    queryKey: ['album', albumId],
+    queryFn: () => jioSaavnService.getAlbumById(albumId),
+    enabled: !!albumId,
+    staleTime: 1000 * 60 * 10,
+  });
+};
+
 export const useArtistDetails = (artistId: string, enabled: boolean = true) => {
   return useQuery({
     queryKey: ['artistDetails', artistId],

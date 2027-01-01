@@ -1,7 +1,7 @@
 // services/jiosaavn.service.ts
 
-const BASE_URL = 'https://jiosaavn-scraper.onrender.com/api/jiosaavn';
-const SUMIT_API_URL = 'https://saavn.sumit.co/api';
+import { AlbumDetail as Album } from '@/types/albumDetails';
+import { apiEndpoints } from '@/configs/endpoints';
 
 export interface Release {
   id: string;
@@ -44,7 +44,7 @@ export interface ApiResponse<T> {
 class JioSaavnService {
   async getNewReleases(): Promise<Release[]> {
     try {
-      const response = await fetch(`${BASE_URL}/new-releases`);
+      const response = await fetch(`${apiEndpoints.assistance}/new-releases`);
       const data: ApiResponse<Release[]> = await response.json();
 
       if (data.success) {
@@ -59,7 +59,7 @@ class JioSaavnService {
 
   async getTopPlaylists(): Promise<Playlist[]> {
     try {
-      const response = await fetch(`${BASE_URL}/top-playlists`);
+      const response = await fetch(`${apiEndpoints.assistance}/top-playlists`);
       const data: ApiResponse<Playlist[]> = await response.json();
 
       if (data.success) {
@@ -74,7 +74,7 @@ class JioSaavnService {
 
   async getTopCharts(): Promise<Chart[]> {
     try {
-      const response = await fetch(`${BASE_URL}/top-charts`);
+      const response = await fetch(`${apiEndpoints.assistance}/top-charts`);
       const data: ApiResponse<Chart[]> = await response.json();
 
       if (data.success) {
@@ -89,7 +89,7 @@ class JioSaavnService {
 
   async getTopArtists(): Promise<Artist[]> {
     try {
-      const response = await fetch(`${BASE_URL}/top-artists`);
+      const response = await fetch(`${apiEndpoints.assistance}/top-artists`);
       const data: ApiResponse<Artist[]> = await response.json();
 
       if (data.success) {
@@ -120,7 +120,7 @@ class JioSaavnService {
     }>;
   }> {
     try {
-      const response = await fetch(`${BASE_URL}/homepage`);
+      const response = await fetch(`${apiEndpoints.assistance}/homepage`);
       const data: ApiResponse<{
         trendingNow: any[];
         topCharts: any[];
@@ -150,10 +150,9 @@ class JioSaavnService {
   }
 
   async getPlaylistDetails(playlistUrl: string, page: number = 0, limit: number = 50): Promise<any> {
-    `${SUMIT_API_URL}/playlists?link=${encodeURIComponent(playlistUrl)}&page=${page}&limit=${limit}`
     try {
       const response = await fetch(
-        `${SUMIT_API_URL}/playlists?link=${encodeURIComponent(playlistUrl)}&page=${page}&limit=${limit}`
+        `${apiEndpoints.base}/playlists?link=${encodeURIComponent(playlistUrl)}&page=${page}&limit=${limit}`
       );
       const data: ApiResponse<any> = await response.json();
 
@@ -167,10 +166,17 @@ class JioSaavnService {
     }
   }
 
+  async getAlbumById(albumId: string): Promise<Album> {
+    const response = await fetch(`${apiEndpoints.base}/albums?id=${encodeURIComponent(albumId)}`);
+    const data: ApiResponse<Album> = await response.json();
+    if (!data.success) throw new Error('Failed to fetch album details');
+    return data.data;
+  }
+
   async getAlbumDetails(albumUrl: string): Promise<any> {
     try {
       const response = await fetch(
-        `${SUMIT_API_URL}/albums?link=${encodeURIComponent(albumUrl)}`
+        `${apiEndpoints.base}/albums?link=${encodeURIComponent(albumUrl)}`
       );
       const data: ApiResponse<any> = await response.json();
 

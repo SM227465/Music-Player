@@ -1,10 +1,11 @@
 // services/storage.service.ts
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { observableStorage as AsyncStorage } from '@/utils/observableStorage';
+import { apiEndpoints, DEFAULT_ASSISTANCE_API, DEFAULT_BASE_API } from '@/configs/endpoints';
 import { Song } from '@/types/searchSong';
 import { ArtistResult } from '@/types/artistSearch';
 
 // Storage keys
-const STORAGE_KEYS = {
+export const STORAGE_KEYS = {
   FAVORITES: '@music_app:favorites',
   PLAYLISTS: '@music_app:playlists',
   HISTORY: '@music_app:history',
@@ -251,7 +252,7 @@ export const historyService = {
 
   async addToHistory(song: Song, duration?: number): Promise<void> {
     try {
-      const history = await this.getHistory();
+      const history = await this.getHistory(100);
 
       // Remove duplicate if exists
       const filtered = history.filter((item) => item.song.id !== song.id);
@@ -286,7 +287,7 @@ export const historyService = {
 
   async removeFromHistory(songId: string): Promise<void> {
     try {
-      const history = await this.getHistory();
+      const history = await this.getHistory(100);
       const filtered = history.filter((item) => item.song.id !== songId);
       await AsyncStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(filtered));
     } catch (error) {
@@ -531,8 +532,8 @@ export const followedArtistsService = {
 // API Configuration Management
 export const apiConfigService = {
   // Default API URLs
-  DEFAULT_ASSISTANCE_API: 'https://jiosaavn-scraper.onrender.com/api/jiosaavn',
-  DEFAULT_BASE_API: 'https://saavn.sumit.co/api',
+  DEFAULT_ASSISTANCE_API,
+  DEFAULT_BASE_API,
 
   async getApiConfig(): Promise<ApiConfig> {
     try {
@@ -559,6 +560,7 @@ export const apiConfigService = {
       const current = await this.getApiConfig();
       const updated = { ...current, ...config };
       await AsyncStorage.setItem(STORAGE_KEYS.API_CONFIG, JSON.stringify(updated));
+      apiEndpoints.apply(updated);
     } catch (error) {
       console.error('Error updating API config:', error);
       throw error;
@@ -572,6 +574,7 @@ export const apiConfigService = {
         baseApiUrl: this.DEFAULT_BASE_API,
       };
       await AsyncStorage.setItem(STORAGE_KEYS.API_CONFIG, JSON.stringify(defaultConfig));
+      apiEndpoints.apply(defaultConfig);
     } catch (error) {
       console.error('Error resetting API config:', error);
       throw error;
