@@ -17,8 +17,11 @@
       "bundleIdentifier": "com.anonymous.melodify"
     },
     "android": {
+      "backgroundColor": "#0A0A0C",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
+        "backgroundImage": "./assets/images/adaptive-background.png",
+        "monochromeImage": "./assets/images/monochrome-icon.png",
         "backgroundColor": "#F50057"
       },
       "permissions": [

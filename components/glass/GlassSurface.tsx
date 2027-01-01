@@ -39,6 +39,7 @@ export function GlassSurface({ children, style, radius = borderRadius.xl, intens
     );
   }
 
+  const tint = Platform.OS === 'android' ? theme.glass.tintAndroid : theme.glass.tint;
   const canBlur = !reduceTransparency && (Platform.OS === 'android' ? ANDROID_CAN_BLUR && !!blurTarget : true);
 
   return (
@@ -48,13 +49,13 @@ export function GlassSurface({ children, style, radius = borderRadius.xl, intens
           style={StyleSheet.absoluteFill}
           intensity={intensity}
           // Android divides intensity by this; the default of 4 barely frosts.
-          blurReductionFactor={1.5}
+          blurReductionFactor={1}
           tint={isDark ? 'dark' : 'light'}
           blurMethod="dimezisBlurViewSdk31Plus"
           blurTarget={blurTarget ?? undefined}
         />
       )}
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: canBlur ? theme.glass.tint : theme.glass.solid }]} />
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: canBlur ? tint : theme.glass.solid }]} />
       {children}
     </View>
   );

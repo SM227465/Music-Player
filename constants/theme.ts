@@ -10,6 +10,8 @@ export const darkTheme = {
     fillStrong: 'rgba(255, 255, 255, 0.15)',
     /** Tint laid over a live blur. */
     tint: 'rgba(20, 20, 23, 0.46)',
+    /** Android's blur is lighter than iOS's, so it needs more tint to hide text scrolling beneath. */
+    tintAndroid: 'rgba(20, 20, 23, 0.68)',
     /** Used when blur is unavailable or Reduce Transparency is on. */
     solid: 'rgba(28, 28, 31, 0.97)',
     border: 'rgba(255, 255, 255, 0.16)',
@@ -32,6 +34,7 @@ export const lightTheme: Theme = {
     fill: 'rgba(255, 255, 255, 0.55)',
     fillStrong: 'rgba(255, 255, 255, 0.82)',
     tint: 'rgba(255, 255, 255, 0.5)',
+    tintAndroid: 'rgba(255, 255, 255, 0.72)',
     solid: 'rgba(252, 251, 251, 0.98)',
     border: 'rgba(23, 21, 22, 0.12)',
     highlight: 'rgba(255, 255, 255, 0.95)',
