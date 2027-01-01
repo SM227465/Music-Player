@@ -10,7 +10,7 @@ import { useFollowedArtists, usePlaylists } from '@/hooks/useStorage';
 import { AlbumResult } from '@/types/albumSearch';
 import { Song } from '@/types/searchSong';
 import { decodeHtmlEntities } from '@/utils/htmlDecode';
-import { formatCount, formatTotalDuration, getArtistNames, getImageUrl } from '@/utils/media';
+import { formatCount, formatTotalDuration, getArtistNames, getImageUrl, uniqueSongs } from '@/utils/media';
 import { ChipRow, EmptyState, IconButton, PillButton } from '../glass/Controls';
 import { MediaCard } from '../glass/MediaCard';
 import { SongRow } from '../glass/SongRow';
@@ -167,8 +167,8 @@ function ArtistDetail({ id }: { id: string }) {
   const sortOrder = sortBy === 'alphabetical' ? 'asc' : 'desc';
   const songQuery = useArtistSongsInfinite(id, sortBy, sortOrder, tab === 'Songs');
   const albumQuery = useArtistAlbumsInfinite(id, sortBy, sortOrder, tab === 'Albums');
-  const songs = useMemo<Song[]>(() => songQuery.data?.pages.flatMap((page) => page.data?.songs ?? []) ?? [], [songQuery.data]);
-  const albums = useMemo<AlbumResult[]>(() => albumQuery.data?.pages.flatMap((page) => page.data?.albums ?? []) ?? [], [albumQuery.data]);
+  const songs = useMemo<Song[]>(() => uniqueSongs(songQuery.data?.pages.flatMap((page) => page.items) ?? []), [songQuery.data]);
+  const albums = useMemo<AlbumResult[]>(() => albumQuery.data?.pages.flatMap((page) => page.items) ?? [], [albumQuery.data]);
 
   const artist = response?.data;
   if (!artist) return <DetailStatus isError={isError} onRetry={refetch} />;

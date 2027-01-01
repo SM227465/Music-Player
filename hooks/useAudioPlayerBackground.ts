@@ -3,9 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import MediaControls from '@/modules/expo-media-controls/src/index';
 import { downloadService } from '@/services/download.service';
+import { getSimilarSongs } from '@/services/similar.service';
 import { historyService, settingsService } from '@/services/storage.service';
 import { Song } from '@/types/searchSong';
 import { getArtistNames, getImageUrl, pickAudioUrl, shuffled, songTitle } from '@/utils/media';
+import { useSettings } from './useStorage';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
@@ -17,6 +19,18 @@ interface QueueState {
 }
 
 const EMPTY_QUEUE: QueueState = { songs: [], index: 0, original: null };
+
+// Kept beside the songs rather than on them, so the mark is never saved to history or playlists.
+const autoplaySongs = new WeakSet<Song>();
+
+/** True for songs autoplay added to the queue. */
+export const isAutoplaySong = (song: Song) => autoplaySongs.has(song);
+
+/** Where autoplay's upcoming songs begin; the listener's own songs go before this. */
+function autoplayStart({ songs, index }: QueueState): number {
+  const start = songs.findIndex((song, i) => i > index && autoplaySongs.has(song));
+  return start < 0 ? songs.length : start;
+}
 
 async function resolveSource(song: Song): Promise<string | undefined> {
   const [settings, downloaded] = await Promise.all([
@@ -44,6 +58,10 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
   const repeatRef = useRef<RepeatMode>('off');
   const loadIdRef = useRef(0);
   const askBeforeNextRef = useRef(false);
+  const autoplayRef = useRef(false);
+  const extendingRef = useRef<{ song: Song; done: Promise<void> } | null>(null);
+  const { settings } = useSettings();
+  const autoplay = settings?.autoplay ?? false;
 
   const commitQueue = useCallback((next: QueueState) => {
     queueRef.current = next;
@@ -60,6 +78,40 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
     commitQueue({ ...EMPTY_QUEUE, original: queueRef.current.original ? [] : null });
     await MediaControls.clearNowPlaying().catch(() => false);
   }, [commitQueue, player]);
+
+  /** Adds similar songs once the last song in the queue is playing. */
+  const extendQueue = useCallback(async () => {
+    const canExtend = (song: Song | undefined) => {
+      const { songs, index } = queueRef.current;
+      return !!song && songs[index] === song && index === songs.length - 1 && autoplayRef.current && repeatRef.current === 'off';
+    };
+    const song = queueRef.current.songs[queueRef.current.index];
+    if (!canExtend(song)) return;
+    if (extendingRef.current?.song === song) return extendingRef.current.done;
+
+    const done = (async () => {
+      const similar = await getSimilarSongs(song, new Set(queueRef.current.songs.map(({ id }) => id)));
+      if (extendingRef.current?.song === song) extendingRef.current = null;
+      // The queue may have changed while these were loading.
+      if (similar.length === 0 || !canExtend(song)) return;
+      similar.forEach((item) => autoplaySongs.add(item));
+      commitQueue({ ...queueRef.current, songs: [...queueRef.current.songs, ...similar] });
+    })();
+    extendingRef.current = { song, done };
+    return done;
+  }, [commitQueue]);
+
+  const dropAutoplay = useCallback(() => {
+    const state = queueRef.current;
+    const songs = state.songs.filter((song, i) => i <= state.index || !autoplaySongs.has(song));
+    if (songs.length !== state.songs.length) commitQueue({ ...state, songs });
+  }, [commitQueue]);
+
+  useEffect(() => {
+    autoplayRef.current = autoplay;
+    if (autoplay) void extendQueue();
+    else dropAutoplay();
+  }, [autoplay, dropAutoplay, extendQueue]);
 
   const loadTrack = useCallback(
     async (song: Song) => {
@@ -87,6 +139,7 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
         player.replace({ uri });
         player.play();
 
+        void extendQueue();
         historyService.addToHistory(song).catch(() => {});
         MediaControls.updateNowPlaying({
           title: songTitle(song),
@@ -102,7 +155,7 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
         if (loadId === loadIdRef.current) setIsPreparing(false);
       }
     },
-    [onError, player]
+    [extendQueue, onError, player]
   );
 
   const playSongAtIndex = useCallback(
@@ -188,6 +241,9 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
       player.play();
       return;
     }
+    const ended = trackRef.current;
+    if (nextIndex() === null) await extendQueue();
+    if (trackRef.current !== ended) return; // another song was started meanwhile
     const next = nextIndex();
     if (next === null) return;
     if (askBeforeNextRef.current) {
@@ -195,7 +251,7 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
     } else {
       await playSongAtIndex(next);
     }
-  }, [nextIndex, playSongAtIndex, player, seekTo]);
+  }, [extendQueue, nextIndex, playSongAtIndex, player, seekTo]);
 
   const resumeAudio = useCallback(async () => {
     if (!trackRef.current) return;
@@ -218,8 +274,9 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
       const restored = [...original.filter((s) => remaining.has(s)), ...songs.filter((s) => !known.has(s))];
       commitQueue({ songs: restored, index: Math.max(0, restored.indexOf(songs[index])), original: null });
     } else {
+      const start = autoplayStart(queueRef.current);
       commitQueue({
-        songs: [...songs.slice(0, index + 1), ...shuffled(songs.slice(index + 1))],
+        songs: [...songs.slice(0, index + 1), ...shuffled(songs.slice(index + 1, start)), ...songs.slice(start)],
         index,
         original: songs,
       });
@@ -231,13 +288,17 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
     const next = order[(order.indexOf(repeatRef.current) + 1) % order.length];
     repeatRef.current = next;
     setRepeatModeState(next);
-  }, []);
+    // Repeating the queue should repeat only what the listener chose.
+    if (next === 'all') dropAutoplay();
+    else void extendQueue();
+  }, [dropAutoplay, extendQueue]);
 
   const addToQueue = useCallback(
     async (song: Song) => {
       if (!trackRef.current) return playQueue([song]);
       const state = queueRef.current;
-      commitQueue({ ...state, songs: [...state.songs, { ...song }] });
+      const start = autoplayStart(state);
+      commitQueue({ ...state, songs: [...state.songs.slice(0, start), { ...song }, ...state.songs.slice(start)] });
     },
     [commitQueue, playQueue]
   );

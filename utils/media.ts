@@ -37,6 +37,16 @@ export function getArtistNames(song: Pick<Song, 'artists'> | null | undefined): 
   return decodeHtmlEntities(artists?.map((artist) => artist.name).join(', ') || 'Unknown artist');
 }
 
+/** Drops repeats of a recording, which JioSaavn lists once for every compilation it appears on. */
+export function uniqueSongs(songs: Song[]): Song[] {
+  const seen = new Set<string>();
+  return songs.filter((song) => {
+    const artists = (song.artists?.primary ?? []).map((artist) => artist.name).sort().join();
+    const key = `${song.name}|${artists}`.toLowerCase();
+    return !seen.has(key) && seen.add(key);
+  });
+}
+
 export const songTitle = (song: Pick<Song, 'name'>) => decodeHtmlEntities(song.name);
 
 const QUALITY_ORDER = ['320kbps', '160kbps', '96kbps', '48kbps', '12kbps'];

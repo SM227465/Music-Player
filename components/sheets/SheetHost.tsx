@@ -10,7 +10,7 @@ import { GlassSheet } from '../glass/GlassSheet';
 import { LyricsSheet } from './LyricsSheet';
 import { AddToPlaylistSheet, CreatePlaylistSheet } from './PlaylistSheets';
 import { QueueSheet } from './QueueSheet';
-import { ApiSheet, AudioQualitySheet, DownloadQualitySheet, ThemeSheet } from './SettingsSheets';
+import { ApiSheet, AudioQualitySheet, DownloadQualitySheet, LanguageSheet, ThemeSheet } from './SettingsSheets';
 import { SongOptionsSheet } from './SongOptionsSheet';
 
 function ConfirmSheet({ sheet }: { sheet: Extract<Sheet, { type: 'confirm' }> }) {
@@ -38,7 +38,7 @@ function ConfirmSheet({ sheet }: { sheet: Extract<Sheet, { type: 'confirm' }> })
 /** One modal for every sheet, so switching between them never stacks modals. */
 export default function SheetHost() {
   const { sheet, closeSheet } = useUI();
-  const { queue, clearQueue } = usePlayer();
+  const { queue, clearQueue, currentTrack } = usePlayer();
 
   let title: string | undefined;
   let subtitle: string | undefined;
@@ -55,10 +55,11 @@ export default function SheetHost() {
       body = <QueueSheet />;
       break;
     case 'lyrics':
-      title = songTitle(sheet.song);
-      subtitle = getArtistNames(sheet.song);
+      // Follows the player, so the next song's lyrics appear when it starts.
+      title = songTitle(currentTrack ?? sheet.song);
+      subtitle = getArtistNames(currentTrack ?? sheet.song);
       tall = true;
-      body = <LyricsSheet songId={sheet.song.id} />;
+      body = <LyricsSheet songId={(currentTrack ?? sheet.song).id} />;
       break;
     case 'options':
       title = songTitle(sheet.song);
@@ -77,6 +78,11 @@ export default function SheetHost() {
     case 'theme':
       title = 'Appearance';
       body = <ThemeSheet />;
+      break;
+    case 'language':
+      title = 'Music language';
+      subtitle = 'Changes what Home shows';
+      body = <LanguageSheet />;
       break;
     case 'audioQuality':
       title = 'Streaming quality';

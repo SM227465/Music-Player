@@ -1,6 +1,7 @@
 // services/storage.service.ts
 import { observableStorage as AsyncStorage } from '@/utils/observableStorage';
 import { apiEndpoints, DEFAULT_ASSISTANCE_API, DEFAULT_BASE_API } from '@/configs/endpoints';
+import { Language } from '@/configs/languages';
 import { Song } from '@/types/searchSong';
 import { ArtistResult } from '@/types/artistSearch';
 
@@ -14,6 +15,7 @@ export const STORAGE_KEYS = {
   RECENT_SEARCHES: '@music_app:recent_searches',
   FOLLOWED_ARTISTS: '@music_app:followed_artists',
   API_CONFIG: '@music_app:api_config',
+  HOME: '@music_app:home',
 } as const;
 
 export interface Playlist {
@@ -37,6 +39,10 @@ export interface AppSettings {
   audioQuality: '320kbps' | '160kbps' | '96kbps' | '48kbps' | '12kbps';
   downloadQuality: '320kbps' | '160kbps' | '96kbps';
   enableNotifications: boolean;
+  /** Keep playing similar songs when the queue ends. */
+  autoplay: boolean;
+  /** Language of the home feed. */
+  language: Language;
   enableHaptics: boolean;
   sleepTimerDuration?: number;
   crossfadeDuration: number;
@@ -52,6 +58,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   audioQuality: '320kbps',
   downloadQuality: '320kbps',
   enableNotifications: true,
+  autoplay: true,
+  language: 'hindi',
   enableHaptics: true,
   crossfadeDuration: 0,
 };

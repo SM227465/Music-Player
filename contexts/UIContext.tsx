@@ -18,6 +18,7 @@ export type Sheet =
   | { type: 'addToPlaylist'; song: Song }
   | { type: 'createPlaylist'; song?: Song }
   | { type: 'theme' }
+  | { type: 'language' }
   | { type: 'audioQuality' }
   | { type: 'downloadQuality' }
   | { type: 'api' }

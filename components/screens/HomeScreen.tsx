@@ -1,38 +1,22 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
+import { languageLabel } from '@/configs/languages';
 import { borderRadius, fontSize, fontWeight, spacing, useTheme } from '@/constants/theme';
 import { usePlayer } from '@/contexts/PlayerContext';
 import { useUI } from '@/contexts/UIContext';
 import { useChromeInsets } from '@/hooks/useChromeInsets';
-import { useHomeData } from '@/hooks/useJioSaavnQueries';
+import { useHomeShelves } from '@/hooks/useJioSaavnQueries';
+import { useOpenItem } from '@/hooks/useOpenItem';
 import { useFollowedArtists, useHistory } from '@/hooks/useStorage';
-import { songService } from '@/services/song.service';
-import { queryClient } from '@/utils/queryClient';
+import { FeedItem, HomeShelf } from '@/types/feed';
 import { decodeHtmlEntities } from '@/utils/htmlDecode';
 import { getImageUrl, songTitle } from '@/utils/media';
 import { Artwork } from '../glass/Artwork';
-import { ChipRow, EmptyState, PillButton, SectionHeader } from '../glass/Controls';
+import { ChipRow, EmptyState, IconButton, PillButton, SectionHeader } from '../glass/Controls';
 import { MediaCard } from '../glass/MediaCard';
 import { ScreenTitle } from '../ui/ScreenTitle';
 import { ShelvesSkeleton } from '../ui/Skeleton';
-
-interface FeedItem {
-  id: string;
-  type: string;
-  title?: string;
-  name?: string;
-  subtitle?: string;
-  followers?: string;
-  url: string;
-  image: string;
-}
-
-interface FeedModule {
-  key: string;
-  title: string;
-  items: FeedItem[];
-}
 
 const FILTERS = ['All', 'Songs', 'Albums', 'Playlists'] as const;
 type Filter = (typeof FILTERS)[number];
@@ -42,7 +26,7 @@ const PLAYABLE = new Set(['song', 'album', 'playlist', 'artist']);
 const HIDDEN_MODULES = ['trendingpodcasts', 'radio', 'singapore', 'whatshot'];
 const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-const isHidden = (module: FeedModule) =>
+const isHidden = (module: HomeShelf) =>
   HIDDEN_MODULES.some((hidden) => normalize(module.key).includes(hidden) || normalize(module.title).includes(hidden));
 
 function greeting() {
@@ -56,8 +40,9 @@ export default function HomeScreen() {
   const { width } = useWindowDimensions();
   const { contentBottom } = useChromeInsets();
   const { playAudio } = usePlayer();
-  const { openDetail, toast } = useUI();
-  const { allModules, isLoading, isError, refetch } = useHomeData();
+  const { openDetail, openSheet } = useUI();
+  const openItem = useOpenItem();
+  const { language, shelves: feed, isLoading, isError, refetch } = useHomeShelves();
   const { history } = useHistory(6);
   const { followedArtists } = useFollowedArtists();
   const [filter, setFilter] = useState<Filter>('All');
@@ -65,31 +50,11 @@ export default function HomeScreen() {
 
   const shelves = useMemo(() => {
     const matches = (item: FeedItem) => PLAYABLE.has(item.type) && (filter === 'All' || item.type === FILTER_TYPE[filter]);
-    return (allModules as FeedModule[])
+    return (feed ?? [])
       .filter((module) => !isHidden(module))
       .map((module) => ({ ...module, items: (module.items ?? []).filter(matches).slice(0, 20) }))
       .filter((module) => module.items.length > 0);
-  }, [allModules, filter]);
-
-  const openItem = useCallback(
-    async (item: FeedItem) => {
-      if (item.type === 'album') return openDetail({ type: 'album', id: item.id });
-      if (item.type === 'playlist') return openDetail({ type: 'playlist', url: item.url });
-      if (item.type === 'artist') return openDetail({ type: 'artist', id: item.id });
-      try {
-        const response = await queryClient.fetchQuery({
-          queryKey: ['song-details', item.id],
-          queryFn: () => songService.getSongDetails(item.id),
-          staleTime: 60 * 60 * 1000,
-        });
-        if (!response.data?.[0]) throw new Error('Song not found');
-        await playAudio(response.data[0]);
-      } catch {
-        toast('Could not load that song. Try again.');
-      }
-    },
-    [openDetail, playAudio, toast]
-  );
+  }, [feed, filter]);
 
   const refresh = async () => {
     setRefreshing(true);
@@ -105,7 +70,10 @@ export default function HomeScreen() {
       contentContainerStyle={{ paddingBottom: contentBottom }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.accent.primary} colors={[theme.accent.fill]} />}
     >
-      <ScreenTitle title={greeting()} />
+      <ScreenTitle
+        title={greeting()}
+        action={language && <IconButton icon="language" label={`Music language: ${languageLabel(language)}`} variant="glass" onPress={() => openSheet({ type: 'language' })} />}
+      />
       <ChipRow options={FILTERS} value={filter} onChange={setFilter} style={styles.chips} />
 
       {filter === 'All' && history.length > 0 && (

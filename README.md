@@ -47,8 +47,19 @@ Pushes and pull requests to `develop` also build an APK in GitHub Actions.
 | `components/screens/` | Home, Search, Library, Profile, album, artist and playlist |
 | `components/sheets/` | Queue, lyrics, song options, playlists and settings |
 | `contexts/` | Theme, player, and navigation/sheets/toasts |
-| `hooks/useAudioPlayerBackground.ts` | Playback, queue, shuffle and repeat |
+| `hooks/useAudioPlayerBackground.ts` | Playback, queue, shuffle, repeat and autoplay |
+| `configs/endpoints.ts` | Addresses of the two APIs below |
 | `modules/expo-media-controls/` | Native lock-screen and notification controls |
+
+### Where the music data comes from
+
+| Source | Used for |
+|---|---|
+| [jiosaavn-scraper](https://github.com/SM227465/jiosaavn-scraper), our backend | Trending searches, lyrics; backup for Home and similar songs |
+| JioSaavn's own API, called from the phone | Home shelves by language, search, artists' songs and albums, similar songs |
+| [saavn.sumit.co](https://saavn.sumit.co/docs) | Every playable song, album, artist and playlist page; backup for search |
+
+To use a local backend, change **Profile > API endpoints > Home feed**. Home and similar songs are asked for from the phone first, because JioSaavn leaves out shelves and gives no radio to servers outside India. The backend is their backup. If both fail, Home shows its last saved copy, and autoplay uses the same artist, then the charts.
 
 ### Working with glass
 

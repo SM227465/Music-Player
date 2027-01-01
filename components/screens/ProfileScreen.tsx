@@ -3,11 +3,13 @@ import Constants from 'expo-constants';
 import React, { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
+import { languageLabel } from '@/configs/languages';
 import { borderRadius, fontSize, fontWeight, iconSize, spacing, useTheme } from '@/constants/theme';
 import { useUI } from '@/contexts/UIContext';
 import { useChromeInsets } from '@/hooks/useChromeInsets';
 import { useDownloads, useFavorites, usePlaylists, useSettings } from '@/hooks/useStorage';
 import { IconName } from '../glass/Controls';
+import { AutoplaySwitch } from '../ui/AutoplaySwitch';
 import { ScreenTitle } from '../ui/ScreenTitle';
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
@@ -75,12 +77,14 @@ export default function ProfileScreen() {
       </View>
 
       <Group title="Playback">
+        <Setting icon="infinite" label="Autoplay similar songs" control={<AutoplaySwitch />} />
         <Setting icon="musical-notes" label="Streaming quality" value={settings?.audioQuality} onPress={() => openSheet({ type: 'audioQuality' })} />
         <Setting icon="download" label="Download quality" value={settings?.downloadQuality} onPress={() => openSheet({ type: 'downloadQuality' })} />
         <Setting icon="folder" label="Downloads use" value={formatBytes(getTotalSize())} />
       </Group>
 
       <Group title="App">
+        <Setting icon="language" label="Music language" value={settings ? languageLabel(settings.language) : undefined} onPress={() => openSheet({ type: 'language' })} />
         <Setting icon="contrast" label="Appearance" value={settings ? THEME_LABEL[settings.theme] : undefined} onPress={() => openSheet({ type: 'theme' })} />
         <Setting
           icon="radio-button-on"

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { DEFAULT_ASSISTANCE_API, DEFAULT_BASE_API } from '@/configs/endpoints';
+import { LANGUAGES } from '@/configs/languages';
 import { borderRadius, fontSize, fontWeight, spacing, useTheme } from '@/constants/theme';
 import { useUI } from '@/contexts/UIContext';
 import { useApiConfig, useSettings } from '@/hooks/useStorage';
@@ -39,6 +40,17 @@ export function ThemeSheet() {
   return THEMES.map(({ value, label, icon }) => (
     <MenuRow key={value} icon={icon} label={label} selected={settings?.theme === value} onPress={() => save({ theme: value })} />
   ));
+}
+
+export function LanguageSheet() {
+  const { settings, save } = useSaveSetting();
+  return (
+    <ScrollView bounces={false}>
+      {LANGUAGES.map(({ value, label, native }) => (
+        <MenuRow key={value} icon="language-outline" label={label} detail={native === label ? undefined : native} selected={settings?.language === value} onPress={() => save({ language: value })} />
+      ))}
+    </ScrollView>
+  );
 }
 
 export function AudioQualitySheet() {

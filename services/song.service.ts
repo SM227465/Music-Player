@@ -1,55 +1,18 @@
-// services/apiService.ts
 import { apiClient } from '@/configs/axios.config';
+import { Song } from '@/types/searchSong';
 import { SongDetailResponse } from '@/types/songDetails';
 
 export const songService = {
-  // Get song details
   getSongDetails: async (songId: string): Promise<SongDetailResponse> => {
     const response = await apiClient.get(`/songs/${songId}`);
     return response.data;
   },
 
-  /*
-  // Get album details
-  getAlbumDetails: async (albumId: string) => {
-    const response = await apiClient.get(`/albums/${albumId}`);
-    return response.data;
+  /** Playable songs in the order of `ids`. Any that no longer exist are left out. */
+  async getSongsByIds(ids: string[]): Promise<Song[]> {
+    if (ids.length === 0) return [];
+    const response = await apiClient.get('/songs', { params: { ids: ids.join(',') } });
+    const byId = new Map((response.data.data as Song[]).map((song) => [song.id, song]));
+    return ids.flatMap((id) => byId.get(id) ?? []);
   },
-
-  // Get artist details
-  getArtistDetails: async (artistId: string) => {
-    const response = await apiClient.get(`/artists/${artistId}`);
-    return response.data;
-  },
-
-  // Get trending songs
-  getTrendingSongs: async () => {
-    const response = await apiClient.get('/trending/songs');
-    return response.data;
-  },
-
-  // Get new releases
-  getNewReleases: async () => {
-    const response = await apiClient.get('/albums/new-releases');
-    return response.data;
-  },
-
-  // Get top charts
-  getTopCharts: async () => {
-    const response = await apiClient.get('/charts');
-    return response.data;
-  },
-
-  // Get featured playlists
-  getFeaturedPlaylists: async () => {
-    const response = await apiClient.get('/playlists/featured');
-    return response.data;
-  },
-
-  // Get playlist details
-  getPlaylistDetails: async (playlistId: string) => {
-    const response = await apiClient.get(`/playlists/${playlistId}`);
-    return response.data;
-  },
-  */
 };

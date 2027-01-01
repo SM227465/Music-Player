@@ -47,5 +47,6 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.4 },
   text: { flex: 1, gap: 2 },
   label: { fontSize: 16, fontWeight: fontWeight.medium },
-  detail: { fontSize: fontSize.sm },
+  // Keeps right-to-left names such as Urdu beside their label.
+  detail: { fontSize: fontSize.sm, textAlign: 'left' },
 });

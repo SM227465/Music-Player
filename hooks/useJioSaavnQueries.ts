@@ -3,6 +3,8 @@ import { artistService } from '@/services/artist.service';
 import { jioSaavnService } from '@/services/jiosaavn.service';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 
+import { useSettings } from './useStorage';
+
 export const useNewReleases = () => {
   return useQuery({
     queryKey: ['newReleases'],
@@ -97,13 +99,7 @@ export const useArtistSongsInfinite = (
   return useInfiniteQuery({
     queryKey: ['artistSongs', 'infinite', artistId, sortBy, sortOrder],
     queryFn: ({ pageParam = 0 }) => artistService.getArtistSongs(artistId, pageParam, sortBy, sortOrder),
-    getNextPageParam: (lastPage, allPages) => {
-      const songs = lastPage.data?.songs || [];
-      const total = lastPage.data?.total || 0;
-      const currentCount = allPages.reduce((acc, page) => acc + (page.data?.songs?.length || 0), 0);
-      const hasMore = currentCount < total;
-      return hasMore ? allPages.length : undefined;
-    },
+    getNextPageParam: (lastPage, allPages) => (lastPage.hasMore ? allPages.length : undefined),
     enabled: enabled && !!artistId,
     staleTime: 1000 * 60 * 10, // 10 minutes
     initialPageParam: 0,
@@ -119,40 +115,40 @@ export const useArtistAlbumsInfinite = (
   return useInfiniteQuery({
     queryKey: ['artistAlbums', 'infinite', artistId, sortBy, sortOrder],
     queryFn: ({ pageParam = 0 }) => artistService.getArtistAlbums(artistId, pageParam, sortBy, sortOrder),
-    getNextPageParam: (lastPage, allPages) => {
-      const albums = lastPage.data?.albums || [];
-      const total = lastPage.data?.total || 0;
-      const currentCount = allPages.reduce((acc, page) => acc + (page.data?.albums?.length || 0), 0);
-      const hasMore = currentCount < total;
-      return hasMore ? allPages.length : undefined;
-    },
+    getNextPageParam: (lastPage, allPages) => (lastPage.hasMore ? allPages.length : undefined),
     enabled: enabled && !!artistId,
     staleTime: 1000 * 60 * 10, // 10 minutes
     initialPageParam: 0,
   });
 };
 
-// Hook for fetching homepage data (new unified endpoint)
-export const useHomepage = () => {
-  return useQuery({
-    queryKey: ['homepage'],
-    queryFn: () => jioSaavnService.getHomepage(),
+/** Home shelves in the chosen language. Shows the last saved copy while loading, or when offline. */
+export const useHomeShelves = () => {
+  const { settings } = useSettings();
+  const language = settings?.language;
+  const live = useQuery({
+    queryKey: ['home', language],
+    queryFn: () => jioSaavnService.getHomeShelves(language!),
+    enabled: !!language,
     staleTime: 1000 * 60 * 5, // 5 minutes
   });
+  const saved = useQuery({
+    queryKey: ['home', 'saved', language],
+    queryFn: () => jioSaavnService.getSavedHomeShelves(language!),
+    enabled: !!language,
+    staleTime: Infinity,
+  });
+
+  const shelves = live.data ?? saved.data ?? undefined;
+  return { language, shelves, isLoading: !shelves && !live.isError, isError: !shelves && live.isError, refetch: live.refetch };
 };
 
-// Hook for fetching all home data at once (using new unified homepage endpoint)
-export const useHomeData = () => {
-  const homepage = useHomepage();
-
-  return {
-    allModules: homepage.data?.allModules || [],
-    trendingNow: homepage.data?.trendingNow || [],
-    topCharts: homepage.data?.topCharts || [],
-    newReleases: homepage.data?.newReleases || [],
-    editorialPicks: homepage.data?.editorialPicks || [],
-    isLoading: homepage.isLoading,
-    isError: homepage.isError,
-    refetch: homepage.refetch,
-  };
+/** Empty when they can't be loaded, since Search works without them. */
+export const useTopSearches = () => {
+  const { data = [] } = useQuery({
+    queryKey: ['topSearches'],
+    queryFn: () => jioSaavnService.getTopSearches(),
+    staleTime: 1000 * 60 * 60, // 1 hour
+  });
+  return data;
 };
