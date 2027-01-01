@@ -6,11 +6,11 @@ import { fontSize, fontWeight, spacing, useTheme } from '@/constants/theme';
 import { usePlaybackProgress, usePlayer } from '@/contexts/PlayerContext';
 import { useLyrics } from '@/hooks/useApiQueries';
 import { LyricLine } from '@/services/lyrics.service';
+import { INSTRUMENTAL, sungLines } from '@/utils/lyrics';
 import { EmptyState, PillButton } from '../glass/Controls';
 
 /** Highlights a line slightly early, since the position only updates twice a second. */
 const LEAD_SECONDS = 0.3;
-const INSTRUMENTAL_GAP_SECONDS = 6;
 const RESUME_SCROLL_MS = 4000;
 
 interface LineProps {
@@ -27,7 +27,7 @@ const Line = memo(function Line({ text, index, state, onPress, onMeasure }: Line
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={text === '♪' ? 'Instrumental' : text}
+      accessibilityLabel={text === INSTRUMENTAL ? 'Instrumental' : text}
       accessibilityHint="Plays from this line"
       accessibilityState={{ selected: state === 'current' }}
       onPress={() => onPress(index)}
@@ -48,14 +48,7 @@ function SyncedLyrics({ lines }: { lines: LyricLine[] }) {
   const viewport = useRef(0);
   const touchedAt = useRef(0);
 
-  // Blank lines mark the end of a phrase. Only long ones are worth showing.
-  const rows = useMemo(
-    () =>
-      lines
-        .filter((line, i) => line.text || (lines[i + 1]?.time ?? 0) - line.time > INSTRUMENTAL_GAP_SECONDS)
-        .map((line) => ({ time: line.time, text: line.text || '♪' })),
-    [lines]
-  );
+  const rows = useMemo(() => sungLines(lines), [lines]);
   const current = rows.findLastIndex((row) => row.time <= position + LEAD_SECONDS);
 
   useEffect(() => {

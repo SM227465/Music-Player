@@ -18,6 +18,7 @@ import { Artwork } from '../glass/Artwork';
 import { ArtworkBackdrop } from '../glass/ArtworkBackdrop';
 import { IconButton } from '../glass/Controls';
 import { BlurTarget, BlurTargetContext, GlassSurface } from '../glass/GlassSurface';
+import { CurrentLyric } from './CurrentLyric';
 import PlayButton from './PlayButton';
 
 function SeekBar() {
@@ -53,7 +54,7 @@ function SeekBar() {
   );
 }
 
-function PlayerContent({ song }: { song: Song }) {
+function PlayerContent({ song, isOpen }: { song: Song; isOpen: boolean }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -61,9 +62,10 @@ function PlayerContent({ song }: { song: Song }) {
   const { isFavorite, toggleFavorite } = useFavorites();
   const player = usePlayer();
   const [showVolume, setShowVolume] = useState(false);
+  const [artArea, setArtArea] = useState(Infinity);
 
   const liked = isFavorite(song.id);
-  const artSize = Math.min(width - spacing.xxl * 2, height * 0.4, 440);
+  const artSize = Math.min(width - spacing.xxl * 2, height * 0.4, 440, artArea - spacing.lg);
   const artist = song.artists?.primary?.[0];
   const repeatLabel = { off: 'Repeat off', all: 'Repeat all', one: 'Repeat one' }[player.repeatMode];
 
@@ -80,11 +82,13 @@ function PlayerContent({ song }: { song: Song }) {
         <IconButton icon="ellipsis-horizontal" label="More options" onPress={() => openSheet({ type: 'options', song })} variant="glass" />
       </View>
 
-      <View style={styles.artArea}>
+      <View style={styles.artArea} onLayout={(event) => setArtArea(event.nativeEvent.layout.height)}>
         <View style={[styles.artShadow, { borderRadius: borderRadius.xxl, backgroundColor: theme.background.tertiary, shadowColor: theme.shadow.color }]}>
           <Artwork uri={getImageUrl(song.image)} size={artSize} radius={borderRadius.xxl} />
         </View>
       </View>
+
+      <CurrentLyric songId={song.id} isVisible={isOpen} />
 
       <GlassSurface radius={borderRadius.xxl} style={styles.panel}>
         <View style={styles.titleRow}>
@@ -194,7 +198,7 @@ export default function NowPlayingScreen() {
           <ArtworkBackdrop uri={getImageUrl(currentTrack.image)} />
         </BlurTargetView>
         <BlurTargetContext.Provider value={blurTarget}>
-          <PlayerContent song={currentTrack} />
+          <PlayerContent song={currentTrack} isOpen={isOpen} />
         </BlurTargetContext.Provider>
       </Animated.View>
     </GestureDetector>

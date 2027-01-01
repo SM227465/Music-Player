@@ -36,10 +36,10 @@ export const useSearchAlbums = (query: string) => useSearchPages('albums', query
 export const useSearchArtists = (query: string) => useSearchPages('artists', query, searchService.artists);
 export const useSearchPlaylists = (query: string) => useSearchPages('playlists', query, searchService.playlists);
 
-export const useLyrics = (songId: string) =>
+export const useLyrics = (songId: string, enabled = true) =>
   useQuery({
     queryKey: ['lyrics', songId],
     queryFn: () => lyricsService.getLyrics(songId),
-    enabled: !!songId,
+    enabled: enabled && !!songId,
     staleTime: ONE_HOUR,
   });
