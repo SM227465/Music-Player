@@ -32,6 +32,9 @@ function autoplayStart({ songs, index }: QueueState): number {
   return start < 0 ? songs.length : start;
 }
 
+/** How far the lock screen's own clock may be from the song before it is corrected. */
+const LOCK_SCREEN_TOLERANCE_SECONDS = 1;
+
 async function resolveSource(song: Song): Promise<string | undefined> {
   const [settings, downloaded] = await Promise.all([
     settingsService.getSettings(),
@@ -57,6 +60,8 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
   const repeatRef = useRef<RepeatMode>('off');
   const loadIdRef = useRef(0);
   const autoplayRef = useRef(false);
+  // What the lock screen was last told. From there it counts on by itself.
+  const lockScreenRef = useRef<{ isPlaying: boolean; position: number; at: number } | null>(null);
   const extendingRef = useRef<{ song: Song; done: Promise<void> } | null>(null);
   const { settings } = useSettings();
   const autoplay = settings?.autoplay ?? false;
@@ -64,6 +69,11 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
   const commitQueue = useCallback((next: QueueState) => {
     queueRef.current = next;
     setQueueState(next);
+  }, []);
+
+  const tellLockScreen = useCallback((isPlaying: boolean, position: number) => {
+    lockScreenRef.current = { isPlaying, position, at: Date.now() };
+    MediaControls.updatePlaybackState(isPlaying, position).catch(() => false);
   }, []);
 
   const stopAndClear = useCallback(async () => {
@@ -143,7 +153,12 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
           album: song.album?.name || '',
           artworkUrl: getImageUrl(song.image),
           duration: song.duration || 0,
-        }).catch((error) => console.error('Failed to update now playing:', error));
+        })
+          .then(() => {
+            // It starts the lock screen at zero, but only once the artwork has loaded.
+            if (loadId === loadIdRef.current) tellLockScreen(player.playing, player.currentTime);
+          })
+          .catch((error) => console.error('Failed to update now playing:', error));
       } catch (error) {
         console.error('Error playing audio:', error);
         if (loadId === loadIdRef.current) onError('Playback failed. Check your connection and try again.');
@@ -151,7 +166,7 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
         if (loadId === loadIdRef.current) setIsPreparing(false);
       }
     },
-    [extendQueue, onError, player]
+    [extendQueue, onError, player, tellLockScreen]
   );
 
   const playSongAtIndex = useCallback(
@@ -202,20 +217,11 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
     if (next !== null) await playSongAtIndex(next);
   }, [nextIndex, playSongAtIndex]);
 
-  const syncPlaybackState = useCallback(
-    (isPlaying: boolean, position: number) => {
-      if (!trackRef.current) return;
-      MediaControls.updatePlaybackState(isPlaying, position).catch(() => false);
-    },
-    []
-  );
-
   const seekTo = useCallback(
     async (seconds: number) => {
       await player.seekTo(seconds);
-      syncPlaybackState(player.playing, seconds);
     },
-    [player, syncPlaybackState]
+    [player]
   );
 
   const playPrevious = useCallback(async () => {
@@ -330,17 +336,19 @@ export function useAudioPlayerBackground({ onError }: { onError: (message: strin
     [player]
   );
 
-  // Listen directly so a track end is never lost to render batching.
+  // Listen directly so nothing is lost to render batching, or while the phone is locked.
   useEffect(() => {
-    const subscription = player.addListener('playbackStatusUpdate', (update) => {
-      if (update.didJustFinish && trackRef.current) handleTrackEnd();
+    const subscription = player.addListener('playbackStatusUpdate', ({ playing, currentTime, didJustFinish }) => {
+      if (!trackRef.current) return;
+      const shown = lockScreenRef.current;
+      const shownTime = shown ? shown.position + (shown.isPlaying ? (Date.now() - shown.at) / 1000 : 0) : Infinity;
+      if (shown?.isPlaying !== playing || Math.abs(shownTime - currentTime) > LOCK_SCREEN_TOLERANCE_SECONDS) {
+        tellLockScreen(playing, currentTime);
+      }
+      if (didJustFinish) handleTrackEnd();
     });
     return () => subscription.remove();
-  }, [handleTrackEnd, player]);
-
-  useEffect(() => {
-    syncPlaybackState(status.playing, player.currentTime);
-  }, [player, status.playing, syncPlaybackState]);
+  }, [handleTrackEnd, player, tellLockScreen]);
 
   useEffect(() => {
     const subscriptions = [

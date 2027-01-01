@@ -89,7 +89,7 @@ class ExpoMediaControlsModule : Module() {
         AsyncFunction("updatePlaybackState") { isPlaying: Boolean, position: Double, promise: Promise ->
             try {
                 val state = if (isPlaying) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED
-                updatePlaybackState(state, position.toLong())
+                updatePlaybackState(state, (position * 1000).toLong())
 
                 // Update notification only if it exists
                 if (lastNotificationBuilder != null) {
@@ -194,7 +194,7 @@ class ExpoMediaControlsModule : Module() {
         android.util.Log.d("ExpoMediaControls", "MediaSession metadata updated")
     }
 
-    private fun updatePlaybackState(state: Int, position: Long) {
+    private fun updatePlaybackState(state: Int, positionMs: Long) {
         // Set playback speed: 1.0f when playing, 0.0f when paused
         // This allows Android to automatically calculate progress without constant updates
         val playbackSpeed = if (state == PlaybackStateCompat.STATE_PLAYING) 1.0f else 0.0f
@@ -209,7 +209,7 @@ class ExpoMediaControlsModule : Module() {
                 PlaybackStateCompat.ACTION_SEEK_TO or
                 PlaybackStateCompat.ACTION_STOP
             )
-            .setState(state, position * 1000, playbackSpeed, android.os.SystemClock.elapsedRealtime())
+            .setState(state, positionMs, playbackSpeed, android.os.SystemClock.elapsedRealtime())
             .build()
 
         mediaSession?.setPlaybackState(playbackState)
