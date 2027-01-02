@@ -4,7 +4,10 @@ import { apiEndpoints } from '@/configs/endpoints';
 export interface LyricLine {
   /** Seconds from the start of the song. */
   time: number;
+  /** Blank where the singing stops. */
   text: string;
+  /** Only for songs with word-by-word times. Each part ends with a space, unless the next one continues the word. */
+  words?: { time: number; text: string }[];
 }
 
 export interface Lyrics {
